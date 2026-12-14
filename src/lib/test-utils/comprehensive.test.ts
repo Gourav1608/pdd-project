@@ -1,5 +1,6 @@
-import { ExcelTestReporter, TestCase, generateAllTestCases } from './test-generators';
+import { generateAllTestCases } from './test-generators';
 import { ExcelTestReporter as Reporter } from './excel-reporter';
+import type { TestCase } from './excel-reporter';
 
 const excelReporter = new Reporter();
 

@@ -90,7 +90,11 @@ npm run db:seed
 npm run dev
 ```
 
-6. Open http://localhost:3000/dashboard
+6. Open http://localhost:3000/ (redirects to `/dashboard`)
+
+## Testing
+
+See [TESTING_GUIDE.md](./TESTING_GUIDE.md) for the developer handoff and accurate test status. The current 500-per-category records are draft scenarios with simulated results, not verified application tests.
 
 ## Key Components
 
