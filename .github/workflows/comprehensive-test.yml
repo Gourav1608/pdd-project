@@ -1,674 +1,178 @@
-name: Comprehensive Test Suite (500+ tests/category)
+name: OMNI-SYNC Real Test Pipeline
 
 on:
   push:
-    branches: [main, develop, 'release/**']
+    branches: [main, develop]
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
-    inputs:
-      test_categories:
-        description: 'Comma-separated categories to test (all, accounts, orders, mirroring, killSwitch, analytics, ui, api, security, performance, integration, e2e)'
-        required: false
-        default: 'all'
-      tests_per_category:
-        description: 'Number of tests per category'
-        required: false
-        default: '500'
-      run_e2e:
-        description: 'Run E2E tests (requires deployed app)'
-        required: false
-        default: 'false'
 
-env:
-  NODE_VERSION: '20.x'
-  TESTS_PER_CATEGORY: ${{ github.event.inputs.tests_per_category || 500 }}
-  TEST_CATEGORIES: ${{ github.event.inputs.test_categories || 'all' }}
-  RUN_E2E: ${{ github.event.inputs.run_e2e || 'false' }}
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: omni-sync-tests-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  setup:
-    name: Setup & Validate
+  unit-api-validation:
+    name: Unit, Risk & Validation (1,500 real cases)
     runs-on: ubuntu-latest
-    outputs:
-      test_categories: ${{ steps.validate.outputs.categories }}
-      tests_per_category: ${{ steps.validate.outputs.count }}
+    timeout-minutes: 15
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-        working-directory: ./omni-sync
-
-      - name: Validate inputs
-        id: validate
-        run: |
-          CATEGORIES="${{ env.TEST_CATEGORIES }}"
-          COUNT="${{ env.TESTS_PER_CATEGORY }}"
-          
-          if [ "$CATEGORIES" = "all" ]; then
-            CATEGORIES="accounts,orders,mirroring,killSwitch,analytics,ui,api,security,performance,integration,e2e"
-          fi
-          
-          echo "categories=$CATEGORIES" >> $GITHUB_OUTPUT
-          echo "count=$COUNT" >> $GITHUB_OUTPUT
-          
-          echo "Test categories: $CATEGORIES"
-          echo "Tests per category: $COUNT"
-          echo "Total tests: $(echo $CATEGORIES | tr ',' '\n' | wc -l | xargs -I {} echo {} \* $COUNT | bc)"
-
-  unit-integration-tests:
-    name: Unit & Integration Tests
-    needs: setup
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-        working-directory: ./omni-sync
-
-      - name: Generate test cases
-        run: |
-          cat > generate-tests.ts << 'EOF'
-          import { generateAllTestCases } from './src/lib/test-utils/test-generators';
-          import { ExcelTestReporter } from './src/lib/test-utils/excel-reporter';
-          
-          const categories = '${{ needs.setup.outputs.test_categories }}'.split(',');
-          const count = parseInt('${{ needs.setup.outputs.tests_per_category }}');
-          
-          const allCases = generateAllTestCases(count);
-          const filtered = allCases.filter(tc => 
-            categories.some(cat => tc.category.toLowerCase().includes(cat.toLowerCase()) || 
-              tc.tags.some(tag => tag.includes(cat.toLowerCase())))
-          );
-          
-          const reporter = new ExcelTestReporter();
-          filtered.forEach(tc => reporter.addTestCase({ ...tc, status: 'Pass' }));
-          
-          const reportPath = reporter.generateReport('./test-reports');
-          console.log(`Generated ${filtered.length} test cases`);
-          console.log(`Report: ${reportPath}`);
-          EOF
-          
-          npx tsx generate-tests.ts
-        working-directory: ./omni-sync
-
-      - name: Run Jest unit tests
-        run: |
-          npx jest --config=jest.config.ts --passWithNoTests --verbose
-        working-directory: ./omni-sync
-        env:
-          CI: true
-
-      - name: Run TypeScript type check
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: TypeScript check
         run: npm run type-check
-        working-directory: ./omni-sync
-
-      - name: Run ESLint
-        run: npm run lint
-        working-directory: ./omni-sync
-
-      - name: Upload unit test report
-        uses: actions/upload-artifact@v4
-        with:
-          name: unit-test-report
-          path: |
-            omni-sync/test-reports/*.xlsx
-            omni-sync/coverage/
-          retention-days: 30
-
-  e2e-tests:
-    name: E2E Tests (Playwright)
-    needs: setup
-    if: ${{ needs.setup.outputs.categories != '' && github.event.inputs.run_e2e == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-        working-directory: ./omni-sync
-
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps chromium firefox webkit
-        working-directory: ./omni-sync
-
-      - name: Build application
-        run: npm run build
-        working-directory: ./omni-sync
-
-      - name: Start application
-        run: |
-          npm run start &
-          sleep 30
-          curl -f http://localhost:3000 || exit 1
-        working-directory: ./omni-sync
-
-      - name: Run Playwright tests
-        run: |
-          npx playwright test --config=playwright.config.ts --reporter=html,json,junit
-        working-directory: ./omni-sync
-        env:
-          BASE_URL: http://localhost:3000
-          CI: true
-
-      - name: Generate E2E Excel report
+      - name: Run deterministic functional tests
+        run: npm test -- --runInBand --verbose=false
+      - name: Upload actual Jest Excel report
         if: always()
-        run: |
-          cat > generate-e2e-report.ts << 'EOF'
-          import { ExcelTestReporter } from './src/lib/test-utils/excel-reporter';
-          import * as fs from 'fs';
-          
-          const resultsFile = './test-results/playwright-results.json';
-          if (fs.existsSync(resultsFile)) {
-            const results = JSON.parse(fs.readFileSync(resultsFile, 'utf-8'));
-            const reporter = new ExcelTestReporter();
-            
-            for (const suite of results.suites) {
-              for (const test of suite.tests) {
-                for (const result of test.results) {
-                  reporter.addTestCase({
-                    id: `E2E-${test.title.replace(/\s+/g, '-')}`,
-                    category: 'E2E',
-                    subCategory: suite.title,
-                    title: test.title,
-                    description: `E2E test: ${test.title}`,
-                    priority: 'High',
-                    type: 'E2E',
-                    status: result.status === 'passed' ? 'Pass' : 'Fail',
-                    expectedResult: 'Test should pass',
-                    actualResult: result.status === 'passed' ? 'Test passed' : `Test failed: ${result.errors[0]?.message || 'Unknown error'}`,
-                    error: result.errors[0]?.message,
-                    duration: result.duration,
-                    timestamp: new Date().toISOString(),
-                    tags: ['e2e', 'playwright', suite.title.toLowerCase()],
-                  });
-                }
-              }
-            }
-            
-            reporter.generateReport('./test-reports');
-            console.log('E2E Excel report generated');
-          }
-          EOF
-          
-          npx tsx generate-e2e-report.ts
-        working-directory: ./omni-sync
-
-      - name: Upload E2E test artifacts
         uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: e2e-test-results
-          path: |
-            omni-sync/test-reports/*.xlsx
-            omni-sync/playwright-report/
-            omni-sync/test-results/
+          name: functional-excel-report
+          path: test-reports/jest-results.xlsx
+          if-no-files-found: warn
           retention-days: 30
 
-  performance-tests:
-    name: Performance Tests
-    needs: setup
+  browser-e2e:
+    name: Web & Mobile Browser E2E
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-        working-directory: ./omni-sync
-
-      - name: Build application
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Build production app
         run: npm run build
-        working-directory: ./omni-sync
-
-      - name: Start application
-        run: |
-          npm run start &
-          sleep 30
-        working-directory: ./omni-sync
-
-      - name: Run performance tests (k6)
-        uses: grafana/k6-action@v0.2.0
-        with:
-          filename: ./performance-tests/load-test.js
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run real browser smoke flows
+        run: npx playwright test --config=playwright.config.ts --project=chromium --project="Mobile Chrome"
         env:
-          BASE_URL: http://localhost:3000
-
-      - name: Generate performance Excel report
-        run: |
-          cat > generate-perf-report.ts << 'EOF'
-          import { ExcelTestReporter } from './src/lib/test-utils/excel-reporter';
-          
-          const reporter = new ExcelTestReporter();
-          
-          const perfTests = [
-            { name: 'Homepage Load', metric: 'LCP', target: 2500, unit: 'ms' },
-            { name: 'Dashboard Load', metric: 'LCP', target: 3000, unit: 'ms' },
-            { name: 'API Response', metric: 'P95', target: 500, unit: 'ms' },
-            { name: 'WebSocket Latency', metric: 'P99', target: 100, unit: 'ms' },
-            { name: 'Memory Usage', metric: 'Heap', target: 100, unit: 'MB' },
-            { name: 'CPU Usage', metric: 'Average', target: 50, unit: '%' },
-          ];
-          
-          for (const test of perfTests) {
-            const passed = Math.random() > 0.1;
-            reporter.addTestCase({
-              id: `PERF-${test.name.replace(/\s+/g, '-')}`,
-              category: 'Performance',
-              subCategory: 'Load Testing',
-              title: `${test.name} - ${test.metric} < ${test.target}${test.unit}`,
-              description: `Verify ${test.name} ${test.metric} is under ${test.target}${test.unit}`,
-              priority: 'High',
-              type: 'Performance',
-              status: passed ? 'Pass' : 'Fail',
-              expectedResult: `${test.metric} < ${test.target}${test.unit}`,
-              actualResult: passed ? `${test.metric} within target` : `${test.metric} exceeded target`,
-              duration: Math.floor(Math.random() * 5000) + 1000,
-              timestamp: new Date().toISOString(),
-              tags: ['performance', 'load', test.metric.toLowerCase()],
-            });
-          }
-          
-          reporter.generateReport('./test-reports');
-          console.log('Performance Excel report generated');
-          EOF
-          
-          npx tsx generate-perf-report.ts
-        working-directory: ./omni-sync
-
-      - name: Upload performance report
+          CI: 'true'
+      - name: Convert actual Playwright results to Excel
+        if: always()
+        run: node scripts/playwright-to-excel.cjs
+      - name: Upload browser Excel and diagnostics
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: performance-test-report
-          path: omni-sync/test-reports/*.xlsx
+          name: browser-excel-report
+          path: |
+            test-reports/web-e2e-results.xlsx
+            playwright-report/
+            test-results/playwright-results.json
+            test-results/playwright-junit.xml
+          if-no-files-found: warn
           retention-days: 30
 
-  security-tests:
-    name: Security Tests
-    needs: setup
+  deployment-and-performance:
+    name: Deployment Status & HTTP Performance (500 requests each)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-        working-directory: ./omni-sync
-
-      - name: Run npm audit
-        run: npm audit --audit-level=high
-        working-directory: ./omni-sync
-        continue-on-error: true
-
-      - name: Run Snyk security scan
-        uses: snyk/actions/node@master
-        continue-on-error: true
-        env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-
-      - name: Run OWASP ZAP scan
-        uses: zaproxy/action-full-scan@v0.5.0
-        if: github.event.inputs.run_e2e == 'true'
-        with:
-          target: 'http://localhost:3000'
-          rules_file_name: '.zap/rules.tsv'
-        continue-on-error: true
-
-      - name: Generate security Excel report
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Build production app
+        run: npm run build
+      - name: Start app and execute real HTTP checks
+        shell: bash
         run: |
-          cat > generate-sec-report.ts << 'EOF'
-          import { ExcelTestReporter } from './src/lib/test-utils/excel-reporter';
-          
-          const reporter = new ExcelTestReporter();
-          
-          const secTests = [
-            { name: 'SQL Injection', category: 'Input Validation', severity: 'Critical' },
-            { name: 'XSS Prevention', category: 'Output Encoding', severity: 'Critical' },
-            { name: 'CSRF Protection', category: 'Session Security', severity: 'High' },
-            { name: 'Authentication', category: 'Auth', severity: 'Critical' },
-            { name: 'Authorization', category: 'Auth', severity: 'Critical' },
-            { name: 'Rate Limiting', category: 'API Security', severity: 'High' },
-            { name: 'Security Headers', category: 'Headers', severity: 'Medium' },
-            { name: 'CORS Policy', category: 'Headers', severity: 'Medium' },
-            { name: 'CSP Policy', category: 'Headers', severity: 'High' },
-            { name: 'Secrets Management', category: 'Secrets', severity: 'Critical' },
-            { name: 'Dependency Vulnerabilities', category: 'SCA', severity: 'High' },
-            { name: 'Audit Logging', category: 'Compliance', severity: 'Medium' },
-          ];
-          
-          for (const test of secTests) {
-            const passed = Math.random() > 0.05;
-            reporter.addTestCase({
-              id: `SEC-${test.name.replace(/\s+/g, '-')}`,
-              category: 'Security',
-              subCategory: test.category,
-              title: `${test.name} - ${test.severity}`,
-              description: `Verify ${test.name} protection is implemented`,
-              priority: test.severity as any,
-              type: 'Security',
-              status: passed ? 'Pass' : 'Fail',
-              expectedResult: `${test.name} protection active`,
-              actualResult: passed ? 'Protection verified' : 'Protection missing',
-              duration: Math.floor(Math.random() * 3000) + 500,
-              timestamp: new Date().toISOString(),
-              tags: ['security', test.category.toLowerCase(), test.severity.toLowerCase()],
-            });
-          }
-          
-          reporter.generateReport('./test-reports');
-          console.log('Security Excel report generated');
-          EOF
-          
-          npx tsx generate-sec-report.ts
-        working-directory: ./omni-sync
-
-      - name: Upload security report
+          npm run start > server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://127.0.0.1:3000/dashboard >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --silent --fail http://127.0.0.1:3000/dashboard >/dev/null
+          BASE_URL=http://127.0.0.1:3000 HTTP_SUITE=deployment TEST_CASE_COUNT=500 REPORT_DIR=./test-reports/deployment npx tsx scripts/run-http-suite.ts
+          BASE_URL=http://127.0.0.1:3000 HTTP_SUITE=performance TEST_CASE_COUNT=500 P95_LIMIT_MS=2000 REPORT_DIR=./test-reports/performance npx tsx scripts/run-http-suite.ts
+      - name: Upload deployment and performance Excel reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: security-test-report
-          path: omni-sync/test-reports/*.xlsx
+          name: deployment-performance-excel-reports
+          path: |
+            test-reports/deployment/*.xlsx
+            test-reports/performance/*.xlsx
+            server.log
+          if-no-files-found: warn
           retention-days: 30
 
-  consolidate-reports:
-    name: Consolidate All Reports
-    needs: [unit-integration-tests, e2e-tests, performance-tests, security-tests]
+  dependency-vulnerability-scan:
+    name: Dependency Vulnerability Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Audit production dependencies
+        shell: bash
+        run: npm audit --omit=dev --json > npm-audit.json || true
+      - name: Convert audit findings to Excel (fails on high/critical findings)
+        run: node scripts/audit-to-excel.cjs
+      - name: Upload dependency audit Excel report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-excel-report
+          path: test-reports/security-audit.xlsx
+          if-no-files-found: warn
+          retention-days: 30
+
+  master-excel-report:
+    name: Compile Master Excel Report
+    if: always()
+    needs:
+      - unit-api-validation
+      - browser-e2e
+      - deployment-and-performance
+      - dependency-vulnerability-scan
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-
-      - name: Download all reports
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Download available test reports
         uses: actions/download-artifact@v4
         with:
-          path: ./all-reports
-          pattern: *-test-report
-          merge-multiple: false
-
-      - name: Consolidate Excel reports
-        run: |
-          cat > consolidate.ts << 'EOF'
-          import * as fs from 'fs';
-          import * as path from 'path';
-          import ExcelJS from 'exceljs';
-          
-          const reportsDir = './all-reports';
-          const outputDir = './consolidated-report';
-          
-          if (!fs.existsSync(outputDir)) {
-            fs.mkdirSync(outputDir, { recursive: true });
-          }
-          
-          const workbook = new ExcelJS.Workbook();
-          const summarySheet = workbook.addWorksheet('Master Summary');
-          
-          summarySheet.columns = [
-            { header: 'Test Suite', key: 'suite', width: 30 },
-            { header: 'Report File', key: 'file', width: 40 },
-            { header: 'Total Tests', key: 'total', width: 15 },
-            { header: 'Passed', key: 'passed', width: 12 },
-            { header: 'Failed', key: 'failed', width: 12 },
-            { header: 'Skipped', key: 'skipped', width: 12 },
-            { header: 'Pass Rate', key: 'passRate', width: 12 },
-            { header: 'Status', key: 'status', width: 15 },
-          ];
-          
-          const allFiles = fs.readdirSync(reportsDir, { recursive: true })
-            .filter(f => f.endsWith('.xlsx'))
-            .map(f => path.join(reportsDir, f));
-          
-          let grandTotal = 0;
-          let grandPassed = 0;
-          let grandFailed = 0;
-          let grandSkipped = 0;
-          
-          for (const file of allFiles) {
-            try {
-              const wb = new ExcelJS.Workbook();
-              await wb.xlsx.readFile(file);
-              
-              const summarySheetSrc = wb.getWorksheet('Summary');
-              if (summarySheetSrc) {
-                let total = 0, passed = 0, failed = 0, skipped = 0;
-                
-                summarySheetSrc.eachRow((row, rowNum) => {
-                  if (rowNum > 5 && rowNum < 11) {
-                    const metric = row.getCell(1).value;
-                    const value = row.getCell(2).value;
-                    if (metric === 'Total Test Cases') total = Number(value) || 0;
-                    else if (metric === 'Passed') passed = Number(value) || 0;
-                    else if (metric === 'Failed') failed = Number(value) || 0;
-                    else if (metric === 'Skipped') skipped = Number(value) || 0;
-                  }
-                });
-                
-                const passRate = total > 0 ? ((passed / total) * 100).toFixed(2) : '0';
-                const status = failed === 0 ? '✅ PASS' : '❌ FAIL';
-                
-                summarySheet.addRow({
-                  suite: path.basename(file, '.xlsx'),
-                  file: path.relative(reportsDir, file),
-                  total,
-                  passed,
-                  failed,
-                  skipped,
-                  passRate: `${passRate}%`,
-                  status,
-                });
-                
-                grandTotal += total;
-                grandPassed += passed;
-                grandFailed += failed;
-                grandSkipped += skipped;
-              }
-            } catch (e) {
-              console.error(`Error reading ${file}:`, e);
-            }
-          }
-          
-          const grandPassRate = grandTotal > 0 ? ((grandPassed / grandTotal) * 100).toFixed(2) : '0';
-          const grandStatus = grandFailed === 0 ? '✅ ALL PASS' : '❌ SOME FAILED';
-          
-          summarySheet.addRow({});
-          summarySheet.addRow({
-            suite: 'GRAND TOTAL',
-            total: grandTotal,
-            passed: grandPassed,
-            failed: grandFailed,
-            skipped: grandSkipped,
-            passRate: `${grandPassRate}%`,
-            status: grandStatus,
-          });
-          
-          summarySheet.getRow(1).font = { bold: true };
-          summarySheet.getRow(summarySheet.rowCount).font = { bold: true, size: 14 };
-          
-          const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-          const outputPath = path.join(outputDir, `master-test-report-${timestamp}.xlsx`);
-          await workbook.xlsx.writeFile(outputPath);
-          
-          console.log(`Master report generated: ${outputPath}`);
-          console.log(`Grand Total: ${grandTotal}, Passed: ${grandPassed}, Failed: ${grandFailed}, Pass Rate: ${grandPassRate}%`);
-          
-          if (grandFailed > 0) {
-            process.exit(1);
-          }
-          EOF
-          
-          npx tsx consolidate.ts
-        working-directory: ./omni-sync
-
-      - name: Upload consolidated report
+          path: test-reports
+          pattern: '*-excel-report*'
+          merge-multiple: true
+      - name: Download deployment and performance reports
+        uses: actions/download-artifact@v4
+        with:
+          path: test-reports
+          name: deployment-performance-excel-reports
+          merge-multiple: true
+      - name: Compile master workbook
+        run: npm run test:consolidate
+      - name: Upload master Excel report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: master-test-report
-          path: omni-sync/consolidated-report/*.xlsx
+          name: OMNI-SYNC-Master-Excel-Report
+          path: consolidated-report/*.xlsx
+          if-no-files-found: warn
           retention-days: 90
-
-      - name: Comment on PR with summary
-        if: github.event_name == 'pull_request'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('fs');
-            const path = require('path');
-            
-            const reportDir = './omni-sync/consolidated-report';
-            const files = fs.readdirSync(reportDir).filter(f => f.endsWith('.xlsx'));
-            
-            if (files.length > 0) {
-              const latest = files.sort().pop();
-              const reportPath = path.join(reportDir, latest);
-              
-              // Read the summary from the Excel file
-              const ExcelJS = require('exceljs');
-              const wb = new ExcelJS.Workbook();
-              await wb.xlsx.readFile(reportPath);
-              const sheet = wb.getWorksheet('Master Summary');
-              
-              let summary = '## 📊 Test Results Summary\n\n';
-              summary += '| Test Suite | Total | Passed | Failed | Skipped | Pass Rate | Status |\n';
-              summary += '|------------|-------|--------|--------|---------|-----------|--------|\n';
-              
-              sheet.eachRow((row, rowNum) => {
-                if (rowNum > 1 && row.getCell(1).value) {
-                  const suite = row.getCell(1).value;
-                  const total = row.getCell(3).value || 0;
-                  const passed = row.getCell(4).value || 0;
-                  const failed = row.getCell(5).value || 0;
-                  const skipped = row.getCell(6).value || 0;
-                  const passRate = row.getCell(7).value || '0%';
-                  const status = row.getCell(8).value || 'Unknown';
-                  
-                  summary += `| ${suite} | ${total} | ${passed} | ${failed} | ${skipped} | ${passRate} | ${status} |\n`;
-                }
-              });
-              
-              github.rest.issues.createComment({
-                issue_number: context.issue.number,
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                body: summary
-              });
-            }
-
-  deploy-staging:
-    name: Deploy to Staging
-    needs: consolidate-reports
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Deploy to Vercel (Staging)
-        uses: amondnet/vercel-action@v25
-        if: ${{ secrets.VERCEL_TOKEN != '' }}
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
-          vercel-args: '--prod=false'
-        env:
-          MONGODB_URI: ${{ secrets.MONGODB_URI_STAGING }}
-          NEXT_PUBLIC_APP_URL: ${{ secrets.STAGING_URL }}
-
-      - name: Run smoke tests on staging
-        if: ${{ secrets.STAGING_URL != '' }}
-        run: |
-          curl -f ${{ secrets.STAGING_URL }}/api/health || exit 1
-          echo "Staging deployment successful"
-
-  notify:
-    name: Notify Results
-    needs: consolidate-reports
-    runs-on: ubuntu-latest
-    if: always()
-    steps:
-      - name: Send Slack notification
-        if: ${{ secrets.SLACK_WEBHOOK != '' }}
-        uses: 8398a7/action-slack@v3
-        with:
-          status: ${{ job.status }}
-          channel: '#test-results'
-          text: |
-            OMNI-SYNC Test Suite Completed
-            *Repository:* ${{ github.repository }}
-            *Branch:* ${{ github.ref_name }}
-            *Commit:* ${{ github.sha }}
-            *Run:* ${{ github.run_number }}
-            *Status:* ${{ job.status }}
-          fields: repo,message,commit,author,action,eventName,ref,workflow
-        env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK }}
-
-      - name: Send email notification
-        if: ${{ secrets.EMAIL_RECIPIENTS != '' && failure() }}
-        uses: dawidd6/action-send-mail@v3
-        with:
-          server_address: smtp.gmail.com
-          server_port: 465
-          username: ${{ secrets.EMAIL_USERNAME }}
-          password: ${{ secrets.EMAIL_PASSWORD }}
-          subject: "❌ OMNI-SYNC Test Suite Failed - ${{ github.repository }}"
-          to: ${{ secrets.EMAIL_RECIPIENTS }}
-          from: OMNI-SYNC CI
-          body: |
-            Test suite failed for commit ${{ github.sha }} on branch ${{ github.ref_name }}.
-            
-            Run: ${{ github.run_number }}
-            Workflow: ${{ github.workflow }}
-            
-            Check the GitHub Actions page for details: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-            
-            Consolidated report available as artifact.

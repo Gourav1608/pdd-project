@@ -5,8 +5,8 @@ import * as path from 'path';
 import ExcelJS from 'exceljs';
 
 async function main() {
-  const reportsDir = './test-reports';
-  const outputDir = './consolidated-report';
+  const reportsDir = process.env.TEST_REPORTS_DIR || './test-reports';
+  const outputDir = process.env.CONSOLIDATED_REPORT_DIR || './consolidated-report';
   
   if (!fs.existsSync(outputDir)) {
     fs.mkdirSync(outputDir, { recursive: true });
@@ -53,15 +53,13 @@ async function main() {
       if (summarySheetSrc) {
         let total = 0, passed = 0, failed = 0, skipped = 0;
         
-        summarySheetSrc.eachRow((row, rowNum) => {
-          if (rowNum > 5 && rowNum < 11) {
-            const metric = row.getCell(1).value;
-            const value = row.getCell(2).value;
-            if (metric === 'Total Test Cases') total = Number(value) || 0;
-            else if (metric === 'Passed') passed = Number(value) || 0;
-            else if (metric === 'Failed') failed = Number(value) || 0;
-            else if (metric === 'Skipped') skipped = Number(value) || 0;
-          }
+        summarySheetSrc.eachRow((row) => {
+          const metric = String(row.getCell(1).value ?? '').trim();
+          const value = row.getCell(2).value;
+          if (metric === 'Total Test Cases') total = Number(value) || 0;
+          else if (metric === 'Passed') passed = Number(value) || 0;
+          else if (metric === 'Failed') failed = Number(value) || 0;
+          else if (metric === 'Skipped') skipped = Number(value) || 0;
         });
         
         const passRate = total > 0 ? ((passed / total) * 100).toFixed(2) : '0';

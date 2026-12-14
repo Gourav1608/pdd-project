@@ -1,66 +1,60 @@
 # OMNI-SYNC testing guide for developers
 
-## Important status note
+## Current test scope and limitations
 
-The current files under `src/lib/test-utils/` generate 500 **scenario records** per category, with placeholder expected/actual text and randomized simulated outcomes. They do not execute 500 distinct checks against the application's UI, API, database, broker integration, or Android app. The earlier Excel reports were generated from those simulated outcomes and must **not** be presented as evidence that 5,500 application tests passed.
+This repository is a Next.js web app. The CI workflow now runs real deterministic checks and uploads Excel reports based on actual test outcomes; failures are not converted to passes.
 
-The Jest suite currently checks the scenario generator and report machinery; it is not release acceptance testing. The Playwright suite also contains generated, generic steps and needs to be replaced with selectors and assertions that match the actual app. Treat these as draft test ideas until implemented and verified.
+The current locally verified suites are:
 
-## What to show a developer
+- **Sizing unit:** 500 deterministic cases against `calculateChildQuantity`.
+- **Risk/API unit:** 500 deterministic cases against `validateOrderRisk`.
+- **Input validation:** 500 deterministic cases against the Zod schemas.
+- **Web/mobile browser smoke:** 10 browser assertions across Chromium desktop and mobile emulation (20 executions total).
+- **Deployment status:** 500 real HTTP requests over the app's public routes.
+- **HTTP performance:** 500 real HTTP requests, with an explicit P95 threshold.
+- **Dependency audit:** `npm audit --omit=dev`; high/critical findings fail the job and are included in an Excel report.
 
-1. The source project and its product requirements.
-2. The test case draft categories and the expected behavior each case should validate.
-3. The actual test execution output (Jest/Playwright/API) only after each test is implemented against real app behavior.
-4. An Excel report generated from real runner results, including test ID, steps/data, expected result, actual result, pass/fail, environment, and evidence/error.
-5. Any blockers: MongoDB URI/service, broker sandbox credentials, auth, Android build and device/browser coverage.
+Selenium is not configured; browser coverage uses the repository's existing Playwright setup. This codebase contains no Android Gradle project, APK/AAB, or Appium test suite, so **native Android/Appium tests are not included or reported as passing**. A Play Store listing or installable test APK, application ID, and device-level test cases are needed to add that suite.
 
-Never change a failing result to Pass just to reach 100%. Record failures and fix the underlying application or test.
+The older files in `src/lib/test-utils/test-generators.ts` still describe draft scenarios and are not used by the GitHub Actions workflow. Do not present older Excel workbooks generated from simulated results as verified app-test reports.
 
-## Draft scenario categories
+## GitHub Actions reports
 
-The generator currently has 500 placeholder scenarios in each category:
+On push or pull request to `main`/`develop`, `.github/workflows/comprehensive-test.yml` runs type-checking, unit/API/validation tests, browser E2E, deployment/performance checks, and dependency auditing. Each supported suite uploads an Excel artifact; a final job compiles a master summary workbook. Download reports from the completed workflow's **Artifacts** section.
 
-- Accounts
-- Orders
-- Mirroring Engine
-- Kill Switch
-- Analytics
-- UI/UX
-- API
-- Security
-- Performance
-- Integration
-- E2E
+An all-green run is a goal, not a pre-set result. If a real assertion, build, latency threshold, or dependency scan fails, the workflow reports the failure and uploads available diagnostic reports.
 
-For real test planning, each case should have a unique requirement-based ID, preconditions, test data, repeatable steps, expected result, priority, execution status, and evidence. 500 cases per category is not a quality target on its own; meaningful coverage and reliable assertions matter more.
+## Run locally
 
-## Run the application on macOS
-
-Requirements: Node.js 20 LTS recommended and a reachable MongoDB instance (local or managed).
+Requirements: Node.js 20+ and a reachable MongoDB instance for database-backed behavior.
 
 ```bash
-cd omni-sync
 npm ci
 cp .env.example .env.local
-# Edit .env.local: set MONGODB_URI to a MongoDB instance you are authorized to use.
-npm run dev
+# Set MONGODB_URI to a MongoDB instance you are authorized to use.
+npm run type-check
+npm run test:all
+npm run build
+npm run test:e2e
 ```
 
-Open <http://localhost:3000/>; it redirects to `/dashboard`. If MongoDB is not available, API-backed account/order data may fail even though the Next.js page itself loads. Never put broker credentials or production secrets into a public repository.
+`npm run test:e2e` builds the app and runs the Chromium desktop and mobile-browser smoke tests. Playwright browsers may need installation once with `npx playwright install chromium`.
 
-## Current scripts
+For deployment/performance HTTP suites, start the production server in another terminal (`npm run start` after `npm run build`), then run:
 
-- `npm run build` — Next.js production build and TypeScript validation.
-- `npm test` — Jest suite (currently limited to generator/report-infrastructure checks; not 5,500 real product tests).
-- `npm run test:all` — generates scenario rows and simulated results; **not** a real product test run.
-- `npm run test:e2e` — Playwright draft; requires a production build and the E2E cases need app-specific assertions before using it as acceptance evidence.
+```bash
+$env:BASE_URL='http://localhost:3000' # PowerShell
+$env:HTTP_SUITE='deployment'
+$env:TEST_CASE_COUNT='500'
+npx tsx scripts/run-http-suite.ts
+```
 
-## Suggested implementation order
+Set `HTTP_SUITE=performance` to run the performance threshold suite. Reports are written under `test-reports/`.
 
-1. Add unit tests for `src/lib/utils/sizing.ts` and `src/lib/utils/validation.ts` with fixed inputs and verified expected outputs.
-2. Add API integration tests for accounts, orders, and kill-switch routes using a dedicated test database and deterministic fixtures.
-3. Add UI tests for forms and critical dashboard states.
-4. Replace generic Playwright scenarios with real flows using accessible roles/labels and assertions against observed results.
-5. Run against a broker sandbox only; keep live trading disabled in CI.
-6. Export actual runner results to Excel and attach the workbook as a GitHub Actions artifact.
-7. Test a signed Android build on supported Android versions/devices before Play Store submission; web tests alone do not certify the Android package.
+## Android test prerequisite
+
+Before adding Appium coverage, provide an installable signed/debug APK or an Android project that can build one, the package/application ID, and the intended Android version/device matrix. Do not label mobile-browser emulation as native Android app testing.
+
+## Security and production readiness
+
+The dependency audit currently reports **4 high and 3 critical production dependency findings** (npm audit, local run). The security job therefore correctly fails until those dependencies are upgraded and retested. Some advisories require major version upgrades; review compatibility and do not use `npm audit fix --force` blindly. Keep broker credentials and production secrets out of Git; use GitHub Actions secrets for CI.

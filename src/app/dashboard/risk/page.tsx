@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useKillSwitch, useAccounts } from '@/lib/hooks';
+import { useKillSwitch, useKillSwitchHistory, useAccounts } from '@/lib/hooks';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui';
 import { Button } from '@/components/ui';
 import { Badge, StatusBadge } from '@/components/ui';
@@ -22,10 +22,11 @@ import {
   XCircle,
   HelpCircle,
 } from 'lucide-react';
-import type { KillSwitchReason, IAccount } from '@/lib/types';
+import type { KillSwitchReason, IAccount, IKillSwitchEvent } from '@/lib/types';
 
 export default function RiskPage() {
   const { status, isActive, trigger, reset, isTriggering, isResetting } = useKillSwitch();
+  const { data: historyEvents = [] } = useKillSwitchHistory();
   const { data: accountsData } = useAccounts();
   const [showTriggerModal, setShowTriggerModal] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
@@ -341,27 +342,10 @@ export default function RiskPage() {
         </CardHeader>
         <CardContent>
           <div className="space-y-3">
-            {status && [
-              {
-                id: '1',
-                triggeredAt: status.lastTriggeredAt!,
-                triggeredBy: status.lastTriggeredBy,
-                reason: status.lastReason!,
-                description: 'Manual kill switch activation from dashboard',
-                affectedAccounts: ['CHILD_001', 'CHILD_002'],
-                activeOrdersCancelled: 3,
-              },
-              {
-                id: '2',
-                triggeredAt: new Date(Date.now() - 86400000 * 2),
-                triggeredBy: 'system',
-                reason: 'slippage_breach' as KillSwitchReason,
-                description: 'Slippage breach on CHILD_001: 5.2 pips > 3 pips max',
-                affectedAccounts: ['CHILD_001'],
-                activeOrdersCancelled: 1,
-              },
-            ].map((event, index) => (
-              <div key={event.id} className="p-4 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800/50">
+            {historyEvents.length === 0 ? (
+              <p className="py-6 text-center text-sm text-gray-500">No kill switch events recorded.</p>
+            ) : historyEvents.map((event: IKillSwitchEvent) => (
+              <div key={event._id} className="p-4 border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800/50">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                   <div className="flex items-center gap-4">
                     <div className={classNames(

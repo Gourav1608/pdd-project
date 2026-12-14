@@ -43,6 +43,8 @@ export default function DashboardPage() {
   const rejectedToday = recentOrders.filter((o: IOrder) => ['rejected', 'skipped_margin', 'skipped_slippage'].includes(o.status) && new Date(o.metadata.createdAt) > new Date(Date.now() - 86400000)).length;
 
   // Mock trade data for charts (in production, fetch from API)
+  // Deterministic demo values keep server rendering and browser hydration consistent.
+  const demoAnchor = Math.floor(Date.now() / 86_400_000) * 86_400_000;
   const mockTrades = Array.from({ length: 50 }, (_, i) => ({
     _id: `trade-${i}`,
     orderId: `order-${i}`,
@@ -50,12 +52,12 @@ export default function DashboardPage() {
     accountType: 'child' as const,
     symbol: ['EURUSD', 'GBPUSD', 'XAUUSD', 'BTCUSD'][i % 4],
     side: ['buy', 'sell'][i % 2] as 'buy' | 'sell',
-    quantity: 0.1 + Math.random() * 1,
-    price: 1.08 + Math.random() * 0.02,
+    quantity: 0.1 + (i % 10) / 10,
+    price: 1.08 + (i % 5) * 0.004,
     commission: 7,
     swap: 0,
-    pnl: (Math.random() - 0.4) * 200,
-    executedAt: new Date(Date.now() - i * 3600000),
+    pnl: ((i % 9) - 4) * 40,
+    executedAt: new Date(demoAnchor - i * 3600000),
     metadata: {},
   }));
 

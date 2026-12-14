@@ -130,8 +130,8 @@ export function calculateChildQuantity(params: SizingParams): SizingResult {
   const effectiveRatio = capitalRatio / 100;
   const rawChildQuantity = masterQuantity * (childCapital / masterCapital) * effectiveRatio;
 
-  // Round to lot step
-  const steppedQuantity = Math.floor(rawChildQuantity / lotStep) * lotStep;
+  // Round down to lot step while compensating only for floating-point representation noise.
+  const steppedQuantity = Math.floor(rawChildQuantity / lotStep + 1e-10) * lotStep;
 
   // Apply minimum lot size
   let adjustedChildQuantity = Math.max(steppedQuantity, minLotSize);
@@ -160,7 +160,7 @@ export function calculateChildQuantity(params: SizingParams): SizingResult {
     // Try to reduce quantity to fit margin
     const maxAffordableQuantity = Math.floor(
       (availableMargin / (1 + marginBufferPercent / 100)) /
-      (contractSize * currentPrice / leverage / marginRate) / lotStep
+      (contractSize * currentPrice / leverage / marginRate) / lotStep + 1e-10
     ) * lotStep;
 
     if (maxAffordableQuantity >= minLotSize) {

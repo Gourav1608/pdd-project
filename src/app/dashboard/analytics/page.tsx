@@ -23,7 +23,8 @@ export default function AnalyticsPage() {
   const childAccounts: { accountId: string; name: string; capital: number }[] = accountsData?.data || [];
   const allTrades: ITradeLog[] = [];
 
-  // Mock trade data for analytics
+  // Deterministic demo values keep server rendering and browser hydration consistent.
+  const demoAnchor = Math.floor(Date.now() / 86_400_000) * 86_400_000;
   const mockTrades = Array.from({ length: 200 }, (_, i) => ({
     _id: `trade-${i}`,
     orderId: `order-${i}`,
@@ -31,12 +32,12 @@ export default function AnalyticsPage() {
     accountType: 'child' as const,
     symbol: ['EURUSD', 'GBPUSD', 'XAUUSD', 'BTCUSD', 'USDJPY'][i % 5],
     side: ['buy', 'sell'][i % 2] as 'buy' | 'sell',
-    quantity: 0.1 + Math.random() * 2,
-    price: 1.08 + Math.random() * 0.05,
+    quantity: 0.1 + (i % 20) / 10,
+    price: 1.08 + (i % 10) * 0.005,
     commission: 7,
-    swap: (Math.random() - 0.5) * 10,
-    pnl: (Math.random() - 0.45) * 500,
-    executedAt: new Date(Date.now() - Math.random() * 30 * 86400000),
+    swap: ((i % 5) - 2) * 2,
+    pnl: ((i % 17) - 8) * 25,
+    executedAt: new Date(demoAnchor - (i % 30) * 86400000 - (i % 24) * 3600000),
     metadata: {},
   }));
 

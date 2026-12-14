@@ -12,13 +12,13 @@
     "test": "jest --config=jest.config.js --passWithNoTests",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
-    "test:all": "tsx run-all-tests.ts",
-    "test:e2e": "playwright test --config=playwright.config.ts",
+    "test:all": "jest --config=jest.config.js --runInBand --verbose=false",
+    "test:e2e": "npm run build && playwright test --config=playwright.config.ts --project=chromium --project=\"Mobile Chrome\" --workers=2",
     "test:e2e:ui": "playwright test --config=playwright.config.ts --ui",
-    "test:perf": "k6 run performance-tests/load-test.js",
-    "test:security": "npm audit --audit-level=high && npx snyk test",
+    "test:perf": "tsx scripts/run-http-suite.ts",
+    "test:security": "npm audit --omit=dev --audit-level=high",
     "test:consolidate": "tsx scripts/consolidate-reports.ts",
-    "test:run-all": "bash scripts/run-tests.sh"
+    "test:run-all": "npm run test:all"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.10",

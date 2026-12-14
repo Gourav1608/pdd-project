@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { killSwitchService } from '@/lib/services/killSwitch';
 import type { ApiResponse } from '@/lib/types';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(request: NextRequest): Promise<NextResponse<ApiResponse<any[]>>> {
   try {
     const searchParams = request.nextUrl.searchParams;

@@ -94,7 +94,7 @@ npm run dev
 
 ## Testing
 
-See [TESTING_GUIDE.md](./TESTING_GUIDE.md) for the developer handoff and accurate test status. The current 500-per-category records are draft scenarios with simulated results, not verified application tests.
+See [TESTING_GUIDE.md](./TESTING_GUIDE.md) for the developer handoff and verified test scope. GitHub Actions uses real Jest, Playwright, HTTP, and dependency-audit results; the older scenario generators are retained only as draft ideas and are not used by CI.
 
 ## Key Components
 

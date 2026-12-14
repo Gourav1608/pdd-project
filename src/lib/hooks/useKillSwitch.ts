@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import type { KillSwitchReason, KillSwitchStatus, ApiResponse } from '@/lib/types';
+import type { KillSwitchReason, KillSwitchStatus, IKillSwitchEvent, ApiResponse } from '@/lib/types';
 import { killSwitchService } from '@/lib/services/killSwitch';
 
 const KILL_SWITCH_QUERY_KEY = 'killSwitch';
@@ -9,13 +9,17 @@ const KILL_SWITCH_QUERY_KEY = 'killSwitch';
 async function fetchKillSwitchStatus(): Promise<KillSwitchStatus> {
   const response = await fetch('/api/kill-switch/status');
   if (!response.ok) throw new Error('Failed to fetch kill switch status');
-  return response.json();
+  const result = await response.json() as ApiResponse<KillSwitchStatus>;
+  if (!result.success || !result.data) throw new Error(result.error?.message || 'Invalid kill switch status response');
+  return result.data;
 }
 
-async function fetchKillSwitchHistory(limit = 50) {
+async function fetchKillSwitchHistory(limit = 50): Promise<IKillSwitchEvent[]> {
   const response = await fetch(`/api/kill-switch/history?limit=${limit}`);
   if (!response.ok) throw new Error('Failed to fetch kill switch history');
-  return response.json();
+  const result = await response.json() as ApiResponse<IKillSwitchEvent[]>;
+  if (!result.success) throw new Error(result.error?.message || 'Invalid kill switch history response');
+  return result.data || [];
 }
 
 async function fetchKillSwitchStats() {

@@ -3,8 +3,14 @@ node_modules/
 .pnp
 .pnp.js
 
-# Testing
+# Testing outputs (reports are generated and uploaded as CI artifacts)
 coverage/
+test-reports/
+consolidated-report/
+playwright-report/
+test-results/
+npm-audit.json
+
 
 # Next.js
 .next/
