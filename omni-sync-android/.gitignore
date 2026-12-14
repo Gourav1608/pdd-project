@@ -1,0 +1,59 @@
+# Backend
+backend/__pycache__/
+backend/.pytest_cache/
+backend/.mypy_cache/
+backend/.coverage
+backend/.env
+backend/.env.local
+backend/dist/
+backend/build/
+backend/*.egg-info/
+backend/venv/
+backend/.venv/
+
+# Android
+android/.gradle/
+android/.idea/
+android/.cxx/
+android/app/build/
+android/app/.cxx/
+android/app/.gradle/
+android/local.properties
+android/*.iml
+android/gradle.properties
+
+# Docker
+.docker/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Build outputs
+*.apk
+*.aab
+*.ap_
+
+# Test outputs
+test-results/
+coverage/
+*.ec
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Docker
+docker-compose.override.yml

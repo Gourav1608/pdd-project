@@ -1,0 +1,1041 @@
+openapi: 3.0.3
+info:
+  title: OMNI-SYNC API
+  description: Multi-Account Trade Mirroring Platform API
+  version: 1.0.0
+  contact:
+    name: OMNI-SYNC Team
+    email: support@omni-sync.com
+
+servers:
+  - url: http://localhost:8000
+    description: Development server
+  - url: https://api.omni-sync.com
+    description: Production server
+
+tags:
+  - name: Health
+    description: Health check endpoints
+  - name: Accounts
+    description: Account management
+  - name: Orders
+    description: Order processing and mirroring
+  - name: Kill Switch
+    description: Emergency controls
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      responses:
+        '200':
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+
+  /health/db:
+    get:
+      tags: [Health]
+      summary: Database health check
+      responses:
+        '200':
+          description: Database connected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  database:
+                    type: string
+                    example: connected
+
+  /api/v1/accounts:
+    get:
+      tags: [Accounts]
+      summary: List accounts
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+            minimum: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+        - name: type
+          in: query
+          schema:
+            type: string
+            enum: [master, child]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [active, disabled, pending, error]
+        - name: broker
+          in: query
+          schema:
+            type: string
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: sort_by
+          in: query
+          schema:
+            type: string
+            default: created_at
+        - name: sort_order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+      responses:
+        '200':
+          description: Paginated account list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAccountsResponse'
+
+    post:
+      tags: [Accounts]
+      summary: Create account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAccountRequest'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/AccountSummary'
+
+  /api/v1/accounts/{accountId}:
+    get:
+      tags: [Accounts]
+      summary: Get account details
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Account details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '404':
+          description: Account not found
+
+    patch:
+      tags: [Accounts]
+      summary: Update account
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAccountRequest'
+      responses:
+        '200':
+          description: Account updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                      $ref: '#/components/schemas/AccountResponse'
+
+    delete:
+      tags: [Accounts]
+      summary: Delete account
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Account deleted
+
+  /api/v1/accounts/{accountId}/balance:
+    post:
+      tags: [Accounts]
+      summary: Update account balance
+      parameters:
+        - name: accountId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                balance:
+                  type: number
+                equity:
+                  type: number
+                available_margin:
+                  type: number
+                used_margin:
+                  type: number
+              required: [balance, equity, available_margin, used_margin]
+      responses:
+        '200':
+          description: Balance updated
+
+  /api/v1/orders/simulate:
+    post:
+      tags: [Orders]
+      summary: Simulate order mirroring
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MasterOrderInput'
+      responses:
+        '200':
+          description: Simulation results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimulationResult'
+
+  /api/v1/orders/mirror:
+    post:
+      tags: [Orders]
+      summary: Process master order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MasterOrderInput'
+      responses:
+        '200':
+          description: Order processed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/MirrorData'
+
+  /api/v1/orders:
+    get:
+      tags: [Orders]
+      summary: List orders
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+        - name: master_account_id
+          in: query
+          schema:
+            type: string
+        - name: child_account_id
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, filled, rejected, cancelled, skipped_margin, skipped_slippage]
+        - name: mirror_mode
+          in: query
+          schema:
+            type: string
+            enum: [live, simulation]
+      responses:
+        '200':
+          description: Paginated order list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedOrdersResponse'
+
+  /api/v1/orders/{orderId}:
+    get:
+      tags: [Orders]
+      summary: Get order details
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Order details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+
+  /api/v1/kill-switch/status:
+    get:
+      tags: [Kill Switch]
+      summary: Get kill switch status
+      responses:
+        '200':
+          description: Current status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KillSwitchStatus'
+
+  /api/v1/kill-switch/trigger:
+    post:
+      tags: [Kill Switch]
+      summary: Activate kill switch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KillSwitchTriggerRequest'
+      responses:
+        '201':
+          description: Kill switch activated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KillSwitchTriggerResponse'
+
+  /api/v1/kill-switch/reset:
+    post:
+      tags: [Kill Switch]
+      summary: Reset kill switch
+      parameters:
+        - name: reset_by
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Kill switch reset
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KillSwitchTriggerResponse'
+
+  /api/v1/kill-switch/history:
+    get:
+      tags: [Kill Switch]
+      summary: Get activation history
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+            maximum: 200
+      responses:
+        '200':
+          description: Activation history
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KillSwitchHistoryResponse'
+
+  /api/v1/kill-switch/stats:
+    get:
+      tags: [Kill Switch]
+      summary: Get statistics
+      responses:
+        '200':
+          description: Statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KillSwitchStatsResponse'
+
+components:
+  schemas:
+    AccountType:
+      type: string
+      enum: [master, child]
+
+    AccountStatus:
+      type: string
+      enum: [active, disabled, pending, error]
+
+    MirrorMode:
+      type: string
+      enum: [live, simulation]
+
+    OrderSide:
+      type: string
+      enum: [buy, sell]
+
+    OrderType:
+      type: string
+      enum: [market, limit, stop]
+
+    OrderStatus:
+      type: string
+      enum: [pending, filled, rejected, cancelled, skipped_margin, skipped_slippage]
+
+    KillSwitchReason:
+      type: string
+      enum: [manual, slippage_breach, margin_breach, system_error, max_drawdown]
+
+    RiskSettings:
+      type: object
+      properties:
+        maxSlippagePips:
+          type: integer
+          default: 3
+          minimum: 0
+          maximum: 100
+        minLotSize:
+          type: number
+          default: 0.01
+          minimum: 0.01
+          maximum: 10
+        lotStep:
+          type: number
+          default: 0.01
+          minimum: 0.01
+          maximum: 1
+        marginBufferPercent:
+          type: integer
+          default: 10
+          minimum: 0
+          maximum: 100
+        maxDrawdownPercent:
+          type: number
+          minimum: 0
+          maximum: 100
+        dailyLossLimit:
+          type: number
+          minimum: 0
+
+    MirrorConfig:
+      type: object
+      properties:
+        isEnabled:
+          type: boolean
+          default: false
+        capitalRatio:
+          type: number
+          default: 100
+          minimum: 0
+          maximum: 100
+        fixedLotSize:
+          type: number
+          minimum: 0.01
+        useFixedLot:
+          type: boolean
+          default: false
+        maxPositions:
+          type: integer
+          default: 100
+          minimum: 1
+          maximum: 1000
+        allowedSymbols:
+          type: array
+          items:
+            type: string
+        blockedSymbols:
+          type: array
+            items:
+              type: string
+
+    ApiCredentials:
+      type: object
+      required: [apiKey, apiSecret]
+      properties:
+        apiKey:
+          type: string
+          minLength: 10
+        apiSecret:
+          type: string
+          minLength: 10
+        server:
+          type: string
+
+    Account:
+      type: object
+      required: [id, accountId, name, type, status, broker, brokerAccountId, apiCredentials, capital]
+      properties:
+        id:
+          type: integer
+        accountId:
+          type: string
+        name:
+          type: string
+        type:
+          $ref: '#/components/schemas/AccountType'
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+        broker:
+          type: string
+        brokerAccountId:
+          type: string
+        apiCredentials:
+          $ref: '#/components/schemas/ApiCredentials'
+        capital:
+          type: number
+        availableMargin:
+          type: number
+        usedMargin:
+          type: number
+        equity:
+          type: number
+        balance:
+          type: number
+        leverage:
+          type: integer
+          default: 100
+        currency:
+          type: string
+          default: USD
+        riskSettings:
+          $ref: '#/components/schemas/RiskSettings'
+        mirrorConfig:
+          $ref: '#/components/schemas/MirrorConfig'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        lastSyncAt:
+          type: string
+          format: date-time
+        lastError:
+          type: string
+        totalTrades:
+          type: integer
+          default: 0
+        totalVolume:
+          type: number
+          default: 0
+        totalPnl:
+          type: number
+          default: 0
+
+    CreateAccountRequest:
+      type: object
+      required: [accountId, name, type, broker, brokerAccountId, apiCredentials, capital]
+      properties:
+        accountId:
+          type: string
+          pattern: '^[A-Z0-9_-]+$'
+          maxLength: 50
+        name:
+          type: string
+          maxLength: 100
+        type:
+          $ref: '#/components/schemas/AccountType'
+        broker:
+          type: string
+          maxLength: 50
+        brokerAccountId:
+          type: string
+          maxLength: 100
+        apiCredentials:
+          $ref: '#/components/schemas/ApiCredentials'
+        capital:
+          type: number
+          minimum: 0
+          maximum: 1000000000
+        leverage:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 100
+        currency:
+          type: string
+          pattern: '^[A-Z]{3}$'
+          default: USD
+        riskSettings:
+          $ref: '#/components/schemas/RiskSettings'
+        mirrorConfig:
+          $ref: '#/components/schemas/MirrorConfig'
+
+    UpdateAccountRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          maxLength: 100
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+        capital:
+          type: number
+          minimum: 0
+        leverage:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        riskSettings:
+          $ref: '#/components/schemas/RiskSettings'
+        mirrorConfig:
+          type: object
+          properties:
+            isEnabled:
+              type: boolean
+            capitalRatio:
+              type: number
+              minimum: 0
+              maximum: 100
+            fixedLotSize:
+              type: number
+              minimum: 0.01
+            useFixedLot:
+              type: boolean
+            maxPositions:
+              type: integer
+              minimum: 1
+              maximum: 1000
+            allowedSymbols:
+              type: array
+              items:
+                type: string
+            blockedSymbols:
+              type: array
+              items:
+                type: string
+        apiCredentials:
+          type: object
+          properties:
+            apiKey:
+              type: string
+            apiSecret:
+              type: string
+            server:
+                type: string
+
+    AccountResponse:
+      allOf:
+        - $ref: '#/components/schemas/Account'
+        - type: object
+          properties:
+            id:
+              type: integer
+            availableMargin:
+              type: number
+            usedMargin:
+              type: number
+            equity:
+              type: number
+            balance:
+              type: number
+            totalTrades:
+              type: integer
+            totalVolume:
+              type: number
+            totalPnl:
+              type: number
+
+    AccountSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+        accountId:
+          type: string
+        name:
+          type: string
+        type:
+          $ref: '#/components/schemas/AccountType'
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+
+    PaginatedAccountsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AccountResponse'
+        error:
+          type: string
+        pagination:
+          type: object
+          properties:
+            page:
+              type: integer
+            limit:
+              type: integer
+            total:
+              type: integer
+            totalPages:
+              type: integer
+
+    OrderSide:
+      type: string
+      enum: [buy, sell]
+
+    OrderType:
+      type: string
+      enum: [market, limit, stop]
+
+    OrderStatus:
+      type: string
+      enum: [pending, filled, rejected, cancelled, skipped_margin, skipped_slippage]
+
+    MirrorMode:
+      type: string
+      enum: [live, simulation]
+
+    MasterOrderInput:
+      type: object
+      required: [masterOrderId, masterAccountId, symbol, side, type, quantity, price]
+      properties:
+        masterOrderId:
+          type: string
+          maxLength: 100
+        masterAccountId:
+          type: string
+          maxLength: 50
+        symbol:
+          type: string
+          maxLength: 20
+        side:
+          $ref: '#/components/schemas/OrderSide'
+        type:
+          $ref: '#/components/schemas/OrderType'
+        quantity:
+          type: number
+          minimum: 0
+        price:
+          type: number
+          minimum: 0
+        mirrorMode:
+          $ref: '#/components/schemas/MirrorMode'
+          default: simulation
+
+    ChildOrderResult:
+      type: object
+      properties:
+        childAccountId:
+          type: string
+        success:
+          type: boolean
+        orderId:
+          type: string
+        childOrderId:
+          type: string
+        quantity:
+          type: number
+        price:
+          type: number
+        status:
+          type: string
+        error:
+          type: string
+        slippagePips:
+          type: number
+
+    SimulationResult:
+      type: object
+      properties:
+        masterOrder:
+          $ref: '#/components/schemas/MasterOrderSummary'
+        childAccounts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChildAccountSimulation'
+        summary:
+          $ref: '#/components/schemas/SimulationSummary'
+
+    MasterOrderSummary:
+      type: object
+      properties:
+        symbol:
+          type: string
+        side:
+          $ref: '#/components/schemas/OrderSide'
+        quantity:
+          type: number
+        price:
+          type: number
+
+    ChildAccountSimulation:
+      type: object
+      properties:
+        accountId:
+          type: string
+        accountName:
+          type: string
+        capitalRatio:
+          type: number
+        calculatedQuantity:
+          type: number
+        marginRequired:
+          type: number
+        availableMargin:
+          type: number
+        wouldExecute:
+          type: boolean
+        rejectionReason:
+          type: string
+        estimatedSlippagePips:
+          type: number
+
+    SimulationSummary:
+      type: object
+      properties:
+        totalChildren:
+          type: integer
+        wouldExecute:
+          type: integer
+        wouldReject:
+          type: integer
+        totalVolume:
+          type: number
+        totalMarginRequired:
+          type: number
+
+    MirrorData:
+      type: object
+      properties:
+        masterOrder:
+          $ref: '#/components/schemas/MasterOrderSummary'
+        childResults:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChildOrderResult'
+
+    OrderResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        masterOrderId:
+          type: string
+        childOrderId:
+          type: string
+        masterAccountId:
+          type: string
+        childAccountId:
+          type: string
+        symbol:
+          type: string
+        side:
+          type: string
+        type:
+          type: string
+        masterQuantity:
+          type: number
+        childQuantity:
+          type: number
+        masterPrice:
+          type: number
+        childPrice:
+          type: number
+        slippagePips:
+          type: number
+        status:
+          type: string
+        mirrorMode:
+          type: string
+        executedAt:
+          type: string
+          format: date-time
+        filledAt:
+          type: string
+          format: date-time
+        rejectedReason:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    PaginatedOrdersResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderResponse'
+        error:
+          type: string
+        pagination:
+          type: object
+          properties:
+            page:
+              type: integer
+            limit:
+              type: integer
+            total:
+              type: integer
+            totalPages:
+              type: integer
+
+    KillSwitchReason:
+      type: string
+      enum: [manual, slippage_breach, margin_breach, system_error, max_drawdown]
+
+    KillSwitchStatus:
+      type: object
+      properties:
+        active:
+          type: boolean
+        lastTriggeredAt:
+          type: string
+          format: date-time
+        lastReason:
+          type: string
+        lastTriggeredBy:
+          type: string
+        totalActivations:
+          type: integer
+
+    KillSwitchTriggerRequest:
+      type: object
+      required: [triggeredBy, reason, description, masterAccountId]
+      properties:
+        triggeredBy:
+          type: string
+          maxLength: 100
+        reason:
+          $ref: '#/components/schemas/KillSwitchReason'
+        description:
+          type: string
+          maxLength: 500
+        masterAccountId:
+          type: string
+          maxLength: 50
+
+    KillSwitchTriggerResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/KillSwitchStatus'
+        error:
+          type: string
+
+    KillSwitchHistoryEvent:
+      type: object
+      properties:
+        id:
+          type: integer
+        triggeredAt:
+          type: string
+          format: date-time
+        triggeredBy:
+          type: string
+        reason:
+          type: string
+        description:
+          type: string
+        affectedAccounts:
+          type: string
+        activeOrdersCancelled:
+          type: integer
+
+    KillSwitchHistoryResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/KillSwitchHistoryEvent'
+        error:
+          type: string
+
+    KillSwitchStats:
+      type: object
+      properties:
+        totalActivations:
+          type: integer
+        currentlyActive:
+          type: boolean
+        lastTriggeredAt:
+          type: string
+          format: date-time
+        lastReason:
+          type: string
+
+    KillSwitchStatsResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        data:
+          $ref: '#/components/schemas/KillSwitchStats'
+        error:
+          type: string
+
+    Pagination:
+      type: object
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
