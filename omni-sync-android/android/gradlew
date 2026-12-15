@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+
+APP_HOME=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+JAR="$APP_HOME/gradle/wrapper/gradle-wrapper.jar"
+
+if [ ! -f "$JAR" ]; then
+  echo "ERROR: Missing gradle-wrapper.jar. Re-open this project with Android Studio or run the official Gradle wrapper update on a machine with network access." >&2
+  exit 1
+fi
+
+JAVA_EXE=java
+if [ -n "${JAVA_HOME:-}" ]; then
+  JAVA_EXE="$JAVA_HOME/bin/java"
+fi
+
+exec "$JAVA_EXE" "-Xmx64m" "-Xms64m" -classpath "$JAR" org.gradle.wrapper.GradleWrapperMain "$@"

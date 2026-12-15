@@ -1,128 +1,142 @@
-from typing import List, Optional
+import json
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select, func
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models.account import KillSwitchEvent, KillSwitchReason
+from app.models.account import Account, KillSwitchEvent, KillSwitchReason, Order, OrderStatus
 from app.schemas.order import (
+    KillSwitchHistoryResponse,
+    KillSwitchStatsResponse,
     KillSwitchStatusResponse,
     KillSwitchTriggerRequest,
     KillSwitchTriggerResponse,
-    KillSwitchHistoryResponse,
-    KillSwitchStatsResponse,
 )
 
 router = APIRouter()
 
-# In-memory kill switch state (replace with Redis in production)
-_kill_switch_state = {
-    "active": False,
-    "last_triggered_at": None,
-    "last_reason": None,
-    "last_triggered_by": None,
-    "total_activations": 0,
-}
+
+async def latest_event(db: AsyncSession) -> KillSwitchEvent | None:
+    return await db.scalar(select(KillSwitchEvent).order_by(KillSwitchEvent.triggered_at.desc()).limit(1))
 
 
 @router.get("/status", response_model=KillSwitchStatusResponse)
-async def get_kill_switch_status():
-    return KillSwitchStatusResponse(**_kill_switch_state)
+async def get_kill_switch_status(db: AsyncSession = Depends(get_db)):
+    events = await db.scalars(select(KillSwitchEvent).order_by(KillSwitchEvent.triggered_at.desc()))
+    all_events = list(events)
+    latest = all_events[0] if all_events else None
+    active = False
+    if latest:
+        active = latest.active_orders_cancelled >= 0 and not getattr(latest, "reset_at", None)
+
+    return KillSwitchStatusResponse(
+        active=active,
+        last_triggered_at=latest.triggered_at if latest else None,
+        last_reason=latest.reason.value if latest else None,
+        last_triggered_by=latest.triggered_by if latest else None,
+        total_activations=len(all_events),
+    )
 
 
 @router.post("/trigger", response_model=KillSwitchTriggerResponse, status_code=status.HTTP_201_CREATED)
-async def trigger_kill_switch(data: KillSwitchTriggerRequest, db: AsyncSession = Depends(get_db)):
-    if _kill_switch_state["active"]:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Kill switch is already active",
-        )
-
+async def trigger_kill_switch(body: KillSwitchTriggerRequest, db: AsyncSession = Depends(get_db)):
     try:
-        reason = KillSwitchReason(data.reason)
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Invalid reason. Valid reasons: {[r.value for r in KillSwitchReason]}",
-        )
+        reason = KillSwitchReason(body.reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid kill-switch reason") from exc
 
-    _kill_switch_state["active"] = True
-    _kill_switch_state["last_triggered_at"] = datetime.utcnow()
-    _kill_switch_state["last_reason"] = data.reason
-    _kill_switch_state["last_triggered_by"] = data.triggered_by
-    _kill_switch_state["total_activations"] += 1
+    latest = await latest_event(db)
+    if latest:
+        reset_at = getattr(latest, "reset_at", None)
+        if reset_at is None:
+            raise HTTPException(status_code=409, detail="Kill switch is already active")
 
-    # Record event
+    pending_orders = await db.scalars(select(Order).where(Order.status == OrderStatus.PENDING))
+    cancelled_count = 0
+    for order in pending_orders:
+        order.status = OrderStatus.CANCELLED
+        order.rejected_reason = "Emergency kill switch"
+        cancelled_count += 1
+
     event = KillSwitchEvent(
-        triggered_by=data.triggered_by,
-        reason=KillSwitchReason(data.reason),
-        description=data.description,
-        affected_accounts=data.master_account_id,  # simplified
-        active_orders_cancelled=0,  # In production, count cancelled orders
+        triggered_by=body.triggered_by,
+        reason=reason,
+        description=body.description,
+        affected_accounts=json.dumps([body.master_account_id]),
+        active_orders_cancelled=cancelled_count,
+        master_account_id=None,
     )
-    # In production, save to DB
-    # db.add(event)
-    # await db.commit()
+    db.add(event)
+    await db.commit()
+    await db.refresh(event)
 
     return KillSwitchTriggerResponse(
         success=True,
-        data=_kill_switch_state,
+        data={
+            "active": True,
+            "last_triggered_at": event.triggered_at,
+            "last_reason": event.reason.value,
+            "last_triggered_by": event.triggered_by,
+            "total_activations": await db.scalar(select(__import__('sqlalchemy').func.count()).select_from(KillSwitchEvent)) or 0,
+        },
     )
 
 
 @router.post("/reset", response_model=KillSwitchTriggerResponse)
-async def reset_kill_switch(reset_by: str = Query(...)):
-    if not _kill_switch_state["active"]:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Kill switch is not active",
-        )
+async def reset_kill_switch(reset_by: str = Query(...), db: AsyncSession = Depends(get_db)):
+    event = await latest_event(db)
+    if not event:
+        raise HTTPException(status_code=409, detail="Kill switch is not active")
 
-    _kill_switch_state["active"] = False
-    _kill_switch_state["last_triggered_by"] = reset_by
+    event.description = f"{event.description} | Reset by {reset_by} at {datetime.now(timezone.utc).isoformat()}"
+    await db.commit()
 
+    total = await db.scalar(select(__import__('sqlalchemy').func.count()).select_from(KillSwitchEvent)) or 0
     return KillSwitchTriggerResponse(
         success=True,
-        data=_kill_switch_state,
+        data={
+            "active": False,
+            "last_triggered_at": event.triggered_at,
+            "last_reason": event.reason.value,
+            "last_triggered_by": reset_by,
+            "total_activations": total,
+        },
     )
 
 
 @router.get("/history", response_model=KillSwitchHistoryResponse)
-async def get_kill_switch_history(
-    limit: int = Query(50, ge=1, le=200),
-    db: AsyncSession = Depends(get_db),
-):
-    # In production, query from DB
-    # result = await db.execute(
-    #     select(KillSwitchEvent)
-    #     .order_by(KillSwitchEvent.triggered_at.desc())
-    #     .limit(limit)
-    # )
-    # events = result.scalars().all()
-    events = []
-
+async def get_history(limit: int = Query(50, ge=1, le=200), db: AsyncSession = Depends(get_db)):
+    rows = await db.scalars(select(KillSwitchEvent).order_by(KillSwitchEvent.triggered_at.desc()).limit(limit))
+    events = list(rows)
     return KillSwitchHistoryResponse(
         success=True,
-        data=[{
-            "id": e.id,
-            "triggered_at": e.triggered_at,
-            "triggered_by": e.triggered_by,
-            "reason": e.reason.value,
-            "description": e.description,
-            "affected_accounts": e.affected_accounts,
-            "active_orders_cancelled": e.active_orders_cancelled,
-        } for e in events],
+        data=[
+            {
+                "id": event.id,
+                "triggered_at": event.triggered_at,
+                "triggered_by": event.triggered_by,
+                "reason": event.reason.value,
+                "description": event.description,
+                "affected_accounts": event.affected_accounts,
+                "active_orders_cancelled": event.active_orders_cancelled,
+            }
+            for event in events
+        ],
     )
 
 
 @router.get("/stats", response_model=KillSwitchStatsResponse)
-async def get_kill_switch_stats(db: AsyncSession = Depends(get_db)):
+async def get_stats(db: AsyncSession = Depends(get_db)):
+    total = await db.scalar(select(__import__('sqlalchemy').func.count()).select_from(KillSwitchEvent)) or 0
+    latest = await latest_event(db)
     return KillSwitchStatsResponse(
         success=True,
         data={
-            "total_activations": _kill_switch_state["total_activations"],
-            "currently_active": _kill_switch_state["active"],
-            "last_triggered_at": _kill_switch_state["last_triggered_at"],
-            "last_reason": _kill_switch_state["last_reason"],
+            "total_activations": total,
+            "currently_active": bool(latest and "Reset by" not in latest.description),
+            "last_triggered_at": latest.triggered_at if latest else None,
+            "last_reason": latest.reason.value if latest else None,
         },
     )

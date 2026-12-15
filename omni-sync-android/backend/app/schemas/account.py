@@ -1,8 +1,9 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Optional, List
-from pydantic import BaseModel, Field, field_validator
 from enum import Enum
+from typing import Optional
+
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AccountType(str, Enum):
@@ -15,39 +16,6 @@ class AccountStatus(str, Enum):
     DISABLED = "disabled"
     PENDING = "pending"
     ERROR = "error"
-
-
-class MirrorMode(str, Enum):
-    LIVE = "live"
-    SIMULATION = "simulation"
-
-
-class OrderSide(str, Enum):
-    BUY = "buy"
-    SELL = "sell"
-
-
-class OrderType(str, Enum):
-    MARKET = "market"
-    LIMIT = "limit"
-    STOP = "stop"
-
-
-class OrderStatus(str, Enum):
-    PENDING = "pending"
-    FILLED = "filled"
-    REJECTED = "rejected"
-    CANCELLED = "cancelled"
-    SKIPPED_MARGIN = "skipped_margin"
-    SKIPPED_SLIPPAGE = "skipped_slippage"
-
-
-class KillSwitchReason(str, Enum):
-    MANUAL = "manual"
-    SLIPPAGE_BREACH = "slippage_breach"
-    MARGIN_BREACH = "margin_breach"
-    SYSTEM_ERROR = "system_error"
-    MAX_DRAWDOWN = "max_drawdown"
 
 
 class RiskSettingsBase(BaseModel):
@@ -65,8 +33,8 @@ class MirrorConfigBase(BaseModel):
     fixed_lot_size: Optional[Decimal] = Field(default=None, ge=Decimal("0.01"))
     use_fixed_lot: bool = False
     max_positions: int = Field(default=100, ge=1, le=1000)
-    allowed_symbols: Optional[List[str]] = None
-    blocked_symbols: Optional[List[str]] = None
+    allowed_symbols: Optional[list[str]] = None
+    blocked_symbols: Optional[list[str]] = None
 
 
 class ApiCredentialsBase(BaseModel):
@@ -75,7 +43,7 @@ class ApiCredentialsBase(BaseModel):
     server: Optional[str] = None
 
 
-class AccountBase(BaseModel):
+class CreateAccountRequest(BaseModel):
     account_id: str = Field(..., min_length=1, max_length=50, pattern=r"^[A-Z0-9_-]+$")
     name: str = Field(..., min_length=1, max_length=100)
     type: AccountType
@@ -83,14 +51,10 @@ class AccountBase(BaseModel):
     broker_account_id: str = Field(..., min_length=1, max_length=100)
     api_credentials: ApiCredentialsBase
     capital: Decimal = Field(..., gt=0, le=1_000_000_000)
-    leverage: Optional[int] = Field(default=100, ge=1, le=1000)
+    leverage: int = Field(default=100, ge=1, le=1000)
     currency: str = Field(default="USD", min_length=3, max_length=3)
-    risk_settings: Optional[RiskSettingsBase] = None
-    mirror_config: Optional[MirrorConfigBase] = None
-
-
-class CreateAccountRequest(AccountBase):
-    pass
+    risk_settings: RiskSettingsBase = Field(default_factory=RiskSettingsBase)
+    mirror_config: MirrorConfigBase = Field(default_factory=MirrorConfigBase)
 
 
 class UpdateAccountRequest(BaseModel):
@@ -103,7 +67,11 @@ class UpdateAccountRequest(BaseModel):
     api_credentials: Optional[ApiCredentialsBase] = None
 
 
-class AccountResponse(AccountBase):
+class AccountResponse(BaseModel):
+    """Public account payload. Broker secrets are intentionally never returned."""
+
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     account_id: str
     name: str
@@ -128,15 +96,27 @@ class AccountResponse(AccountBase):
     total_volume: Decimal
     total_pnl: Decimal
 
-    class Config:
-        from_attributes = True
+
+class AccountSummary(BaseModel):
+    id: int
+    account_id: str
+    name: str
+    type: AccountType
+    status: AccountStatus
+
+
+class Pagination(BaseModel):
+    page: int
+    limit: int
+    total: int
+    total_pages: int
 
 
 class PaginatedAccountsResponse(BaseModel):
     success: bool
-    data: List[AccountResponse]
+    data: list[AccountResponse]
     error: Optional[str] = None
-    pagination: dict
+    pagination: Pagination
 
 
 class AccountBalanceUpdate(BaseModel):
