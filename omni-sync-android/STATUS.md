@@ -1,13 +1,17 @@
-# Android/API prototype status
+# Android and FastAPI test scope
 
-This folder was copied from the separate `omni-sync-android` local repository into `pdd-project` as requested. It is an **unverified prototype**, not a working Android release or production-ready backend.
+The debug app uses Android API 34 for compilation and the emulator host alias 10.0.2.2 for its local API on port 8000. The Compose launcher includes dashboard, accounts, order history, kill switch, analytics and display settings. The older Hilt and Room screens remain outside the active source set. Use simulation data only.
 
-## Known blockers before it can build or be used
+The mobile workflow runs 500 pytest cases on Python 3.12 and 500 native instrumentation cases on an API 34 emulator. The latter exercise the production Retrofit client using a disposable in-memory server on port 8011. They verify status filters, pagination, quantities, symbols and exclusion of non-simulation records. These integration cases do not measure UI coverage or trading performance.
 
-- Kotlin API models contain duplicate declarations (including order/status/mode/pagination types); Android sources also reference missing or mismatched APIs/DAOs and have not passed Gradle compilation.
-- The backend has not passed runtime or API tests. It includes placeholder auth/order behavior, a process-local kill-switch state, and incomplete persistence paths.
-- The `docker-compose.yml` currently starts FastAPI without running Alembic migrations; the schema/init path needs to be made consistent.
-- The existing web app in the repository still uses its Next.js routes and MongoDB models. It is **not yet switched to** this FastAPI/PostgreSQL backend, so the two clients do not currently share data.
-- There is no Gradle wrapper or Appium test suite in this folder.
+## Reproduce locally
 
-Do not use this prototype with live broker credentials or real trades. First make the Kotlin project compile, run backend migrations/tests, add authentication and authorization, and verify both clients against a dedicated test database. Keep API secrets out of the app and repository.
+Use JDK 17, Android SDK 34, one running emulator, Python 3.12 and Node.js with ExcelJS available. Run commands from the Android repository root in Bash. Install backend dependencies in an isolated virtual environment.
+
+1. Run `python -m pip install -r backend/requirements.txt`.
+2. Run `(cd backend && python -m pytest -q --junitxml=api-results.xml)`.
+3. Start `python backend/emulator_fixture.py` in another terminal. Stop it after testing.
+4. Run `(cd android && bash gradlew :app:assembleDebug :app:assembleDebugAndroidTest)` and then `bash ci/instrument.sh`.
+5. Run `python ci/results.py && node ci/excel.cjs`. Both Excel files are under test-results. Missing, failed, skipped or duplicate cases fail the report check.
+
+For the interactive simulation app, run the FastAPI service separately on port 8000. Existing databases require migration 0002 for persistent kill-switch resets. The web MongoDB store is independent.

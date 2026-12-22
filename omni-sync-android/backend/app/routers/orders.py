@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.database import get_db
+from app.routers.kill_switch import latest_event
 from app.models.account import Account, Order, OrderStatus, OrderSide, OrderType, MirrorMode
 from app.schemas.order import (
     MasterOrderInput,
@@ -156,7 +157,9 @@ async def simulate_order(data: MasterOrderInput, db: AsyncSession = Depends(get_
 
 @router.post("/mirror", response_model=dict)
 async def process_master_order(data: MasterOrderInput, db: AsyncSession = Depends(get_db)):
-    # Similar to simulate but actually creates orders
+    latest = await latest_event(db)
+    if latest and latest.reset_at is None:
+        raise HTTPException(409, "Kill switch is active")
     master_account = await db.execute(
         select(Account).where(Account.account_id == data.master_account_id.upper())
     )
@@ -278,7 +281,7 @@ async def list_orders(
     mirror_mode: Optional[str] = Query(None),
     db: AsyncSession = Depends(get_db),
 ):
-    query = select(Order).options(selectinload(Order.master_account))
+    query = select(Order).options(selectinload(Order.master_account), selectinload(Order.child_account))
 
     if master_account_id:
         query = query.where(Order.master_account_id == master_account_id)
@@ -294,7 +297,7 @@ async def list_orders(
     total = await db.scalar(count_query)
 
     # Sort
-    query = query.order_by(Order.created_at.desc())
+    query = query.order_by(Order.created_at.desc(), Order.id.desc())
 
     # Paginate
     offset = (page - 1) * limit
@@ -308,8 +311,8 @@ async def list_orders(
             id=o.id,
             master_order_id=o.master_order_id,
             child_order_id=o.child_order_id,
-            master_account_id=o.master_account_id,
-            child_account_id=o.child_account_id,
+            master_account_id=o.master_account.account_id,
+            child_account_id=o.child_account.account_id if o.child_account else None,
             symbol=o.symbol,
             side=o.side.value,
             type=o.type.value,

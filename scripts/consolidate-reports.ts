@@ -2,8 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import ExcelJS from 'exceljs';
 
-const suites = ['Sizing', 'Risk', 'Validation', 'Kill switch', 'Desktop Chrome', 'Mobile Chrome', 'Deployment', 'Performance'];
-const prefixes = ['SIZ-', 'RISK-', 'VAL-', 'KILL-', '', '', 'DEPLOYMENT-', 'PERFORMANCE-'];
+const suites = ['Sizing', 'Risk', 'Validation', 'Kill switch', 'Desktop Chrome', 'Mobile Chrome', 'Deployment', 'Performance', 'Android', 'FastAPI'];
+const prefixes = ['SIZ-', 'RISK-', 'VAL-', 'KILL-', '', '', 'DEPLOYMENT-', 'PERFORMANCE-', 'ANDROID-', 'FASTAPI-'];
 
 function format(sheet: ExcelJS.Worksheet) {
   const header = sheet.getRow(1);
@@ -90,7 +90,7 @@ async function main() {
   }
   format(summary);
   valid &&= audit === 'PASS';
-  summary.addRow(['All web tests', ...totals, totals[0] ? totals[1] / totals[0] : 'N/A']).font = { bold: true };
+  summary.addRow(['All app tests', ...totals, totals[0] ? totals[1] / totals[0] : 'N/A']).font = { bold: true };
   summary.getColumn(6).numFmt = '0.00%';
   summary.addRow(['Dependency audit', null, null, null, null, null, audit]);
   summary.addRow(['Overall result', null, null, null, null, null, valid ? 'PASS' : 'FAIL']).font = { bold: true };

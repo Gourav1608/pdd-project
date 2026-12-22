@@ -159,10 +159,21 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  android-and-api:
+    name: Android emulator and FastAPI (500 cases each)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./omni-sync-android/.github/actions/mobile
+        with:
+          root: omni-sync-android
+
   master-excel-report:
     name: Compile Master Excel Report
     if: always()
     needs:
+      - android-and-api
       - unit-api-validation
       - browser-e2e
       - deployment-and-performance

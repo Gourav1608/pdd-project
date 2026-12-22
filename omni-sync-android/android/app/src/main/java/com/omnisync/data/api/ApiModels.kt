@@ -38,3 +38,18 @@ data class AccountDto(
     val leverage: Int = 100,
     val currency: String = "USD",
 )
+
+data class OrderPage(val success: Boolean, val data: List<OrderRow>, val pagination: PaginationDto)
+data class OrderRow(
+    val id: Int, val masterOrderId: String, val symbol: String, val side: String,
+    val status: String, val childQuantity: String, val masterPrice: String,
+    val childPrice: String?, val rejectedReason: String?, val createdAt: String
+)
+data class RiskStatus(val active: Boolean, val totalActivations: Int, val lastReason: String?)
+data class RiskResult(val success: Boolean)
+data class HaltRequest(
+    val triggeredBy: String = "Android simulator",
+    val reason: String = "manual",
+    val description: String = "Manual pause from Android",
+    val masterAccountId: String = "ALL"
+)

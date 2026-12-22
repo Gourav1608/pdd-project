@@ -59,8 +59,9 @@ export function useOrders(params: {
   mirrorMode?: 'live' | 'simulation';
   page?: number;
   limit?: number;
-} = {}) {
+} = {}, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: [ORDERS_QUERY_KEY, params],
     queryFn: () => fetchOrders(params),
     staleTime: 10000,

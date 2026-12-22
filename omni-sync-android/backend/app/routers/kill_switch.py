@@ -19,17 +19,17 @@ router = APIRouter()
 
 
 async def latest_event(db: AsyncSession) -> KillSwitchEvent | None:
-    return await db.scalar(select(KillSwitchEvent).order_by(KillSwitchEvent.triggered_at.desc()).limit(1))
+    return await db.scalar(select(KillSwitchEvent).order_by(KillSwitchEvent.triggered_at.desc(), KillSwitchEvent.id.desc()).limit(1))
 
 
 @router.get("/status", response_model=KillSwitchStatusResponse)
 async def get_kill_switch_status(db: AsyncSession = Depends(get_db)):
-    events = await db.scalars(select(KillSwitchEvent).order_by(KillSwitchEvent.triggered_at.desc()))
+    events = await db.scalars(select(KillSwitchEvent).order_by(KillSwitchEvent.triggered_at.desc(), KillSwitchEvent.id.desc()))
     all_events = list(events)
     latest = all_events[0] if all_events else None
     active = False
     if latest:
-        active = latest.active_orders_cancelled >= 0 and not getattr(latest, "reset_at", None)
+        active = latest.reset_at is None
 
     return KillSwitchStatusResponse(
         active=active,
@@ -87,9 +87,10 @@ async def trigger_kill_switch(body: KillSwitchTriggerRequest, db: AsyncSession =
 @router.post("/reset", response_model=KillSwitchTriggerResponse)
 async def reset_kill_switch(reset_by: str = Query(...), db: AsyncSession = Depends(get_db)):
     event = await latest_event(db)
-    if not event:
+    if not event or event.reset_at is not None:
         raise HTTPException(status_code=409, detail="Kill switch is not active")
 
+    event.reset_at = datetime.now(timezone.utc)
     event.description = f"{event.description} | Reset by {reset_by} at {datetime.now(timezone.utc).isoformat()}"
     await db.commit()
 
@@ -108,7 +109,7 @@ async def reset_kill_switch(reset_by: str = Query(...), db: AsyncSession = Depen
 
 @router.get("/history", response_model=KillSwitchHistoryResponse)
 async def get_history(limit: int = Query(50, ge=1, le=200), db: AsyncSession = Depends(get_db)):
-    rows = await db.scalars(select(KillSwitchEvent).order_by(KillSwitchEvent.triggered_at.desc()).limit(limit))
+    rows = await db.scalars(select(KillSwitchEvent).order_by(KillSwitchEvent.triggered_at.desc(), KillSwitchEvent.id.desc()).limit(limit))
     events = list(rows)
     return KillSwitchHistoryResponse(
         success=True,
@@ -135,7 +136,7 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
         success=True,
         data={
             "total_activations": total,
-            "currently_active": bool(latest and "Reset by" not in latest.description),
+            "currently_active": bool(latest and latest.reset_at is None),
             "last_triggered_at": latest.triggered_at if latest else None,
             "last_reason": latest.reason.value if latest else None,
         },

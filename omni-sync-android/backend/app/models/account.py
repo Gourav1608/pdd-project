@@ -145,6 +145,7 @@ class KillSwitchEvent(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     triggered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reset_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     triggered_by: Mapped[str] = mapped_column(String(100))
     reason: Mapped[KillSwitchReason] = mapped_column(Enum(KillSwitchReason, native_enum=False, length=30))
     description: Mapped[str] = mapped_column(Text)

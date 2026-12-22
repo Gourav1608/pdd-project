@@ -1,0 +1,79 @@
+name: Mobile integration checks
+description: Run FastAPI and native Android suites against isolated data
+inputs:
+  root:
+    description: Android project root relative to checkout
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Install test dependencies
+      shell: bash
+      working-directory: ${{ inputs.root }}
+      run: |
+        python -m pip install -r backend/requirements.txt
+        npm install --prefix "$RUNNER_TEMP/reporter" --ignore-scripts --no-audit exceljs@4.4.0
+    - name: Test FastAPI and start the isolated emulator fixture
+      shell: bash
+      working-directory: ${{ inputs.root }}/backend
+      run: |
+        python -m pytest -q --junitxml=api-results.xml
+        python emulator_fixture.py > fixture.log 2>&1 &
+        echo "FIXTURE_PID=$!" >> "$GITHUB_ENV"
+        curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8011/health
+    - name: Build Android debug and test APKs
+      shell: bash
+      working-directory: ${{ inputs.root }}/android
+      run: |
+        sdkmanager "platforms;android-34" "build-tools;34.0.0"
+        bash gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
+    - name: Enable hardware acceleration for the runner user
+      shell: bash
+      run: sudo chown "$(id -u)" /dev/kvm
+    - name: Run 500 native Android tests
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 34
+        arch: x86_64
+        target: default
+        disable-linux-hw-accel: false
+        emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+        script: bash ${{ inputs.root }}/ci/instrument.sh
+    - name: Write and validate both Excel reports
+      if: always()
+      shell: bash
+      working-directory: ${{ inputs.root }}
+      run: |
+        if [[ -n "${FIXTURE_PID:-}" ]]; then kill "$FIXTURE_PID" || true; fi
+        python ci/results.py
+        NODE_PATH="$RUNNER_TEMP/reporter/node_modules" node ci/excel.cjs
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: mobile-excel-reports
+        path: ${{ inputs.root }}/test-results/*.xlsx
+        if-no-files-found: error
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: mobile-diagnostics
+        path: |
+          ${{ inputs.root }}/android/instrumentation.log
+          ${{ inputs.root }}/backend/api-results.xml
+          ${{ inputs.root }}/backend/fixture.log
+    - uses: actions/upload-artifact@v4
+      if: success()
+      with:
+        name: OMNI-SYNC-debug-APK
+        path: ${{ inputs.root }}/android/app/build/outputs/apk/debug/app-debug.apk
+        if-no-files-found: error

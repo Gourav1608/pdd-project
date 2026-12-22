@@ -4,10 +4,12 @@ The workflow runs on pushes to main, develop and codex/web-excel-500, on pull re
 
 ## Coverage
 
-Each suite has 500 cases, for 4,000 executions.
+Each suite has 500 cases, for 5,000 executions.
 
 | Suite | What it checks |
 | --- | --- |
+| Android | Native instrumentation with Retrofit on API 34. Five status filters, ten pages and ten limits against a disposable API |
+| FastAPI | 4 authentication, 96 pagination, 100 kill-switch and 300 risk schema checks |
 | Sizing | Capital ratios and lot increments |
 | Risk | Symbol and slippage rules |
 | Validation | Account IDs, orders and pagination |
@@ -17,7 +19,7 @@ Each suite has 500 cases, for 4,000 executions.
 | Deployment | 500 HTTP requests across eight local routes |
 | Performance | 500 requests with concurrency 10 and a 2,000 ms p95 limit |
 
-Playwright mocks account, order and kill-switch responses. These tests exercise the web UI and its requests. Native Android, live brokers, database writes and external deployments are outside this workflow.
+Playwright mocks account, order and kill-switch responses. These tests exercise the web UI and its requests. Android uses a separate in-memory SQLite fixture on port 8011. The emulator checks network responses, filters, pagination, identifiers and quantities. Live brokers and external deployments are outside this workflow.
 
 The separate production dependency audit blocks high and critical findings. Its count depends on installed packages. The master job requires 500 distinct passing cases per suite, a passing audit and successful upstream jobs. A failed p95 check adds a diagnostic row.
 
@@ -46,5 +48,7 @@ foreach ($suite in 'deployment','performance') {
   $env:REPORT_DIR = "$env:TEST_REPORTS_DIR/$suite"
   npx tsx scripts/run-http-suite.ts
 }
+# Include both workbooks from the mobile-excel-reports artifact before consolidation.
+Copy-Item omni-sync-android/test-results/*.xlsx $env:TEST_REPORTS_DIR
 npm run test:consolidate
 ```

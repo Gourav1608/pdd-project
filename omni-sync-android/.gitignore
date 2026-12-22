@@ -22,7 +22,10 @@ android/app/.cxx/
 android/app/.gradle/
 android/local.properties
 android/*.iml
-android/gradle.properties
+android/.venv/
+backend/*.sqlite
+backend/*.db
+backend/*.xml
 
 # Docker
 .docker/

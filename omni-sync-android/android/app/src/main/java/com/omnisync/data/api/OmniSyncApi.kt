@@ -2,9 +2,28 @@ package com.omnisync.data.api
 
 import retrofit2.Response
 import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.Body
 import retrofit2.http.Query
 
 interface OmniSyncApi {
+    @GET("api/v1/orders")
+    suspend fun orders(
+        @Query("page") page: Int,
+        @Query("limit") limit: Int,
+        @Query("status") status: String? = null,
+        @Query("mirror_mode") mode: String = "simulation"
+    ): OrderPage
+
+    @GET("api/v1/kill-switch/status")
+    suspend fun risk(): RiskStatus
+
+    @POST("api/v1/kill-switch/trigger")
+    suspend fun halt(@Body request: HaltRequest): RiskResult
+
+    @POST("api/v1/kill-switch/reset")
+    suspend fun reset(@Query("reset_by") actor: String): RiskResult
+
     @GET("health")
     suspend fun health(): Response<HealthResponse>
 

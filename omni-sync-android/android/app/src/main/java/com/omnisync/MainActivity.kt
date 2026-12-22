@@ -89,10 +89,10 @@ private fun OmniSyncApp() {
             when (selectedTab) {
                 AppTab.DASHBOARD -> DashboardScreen()
                 AppTab.ACCOUNTS -> AccountsScreen()
-                AppTab.ORDERS -> PlaceholderScreen("Orders", "Orders will appear here when the API is configured.")
-                AppTab.RISK -> PlaceholderScreen("Risk & Kill Switch", "Risk controls will connect to the shared API.")
-                AppTab.ANALYTICS -> PlaceholderScreen("Analytics", "Analytics will appear after trade data is available.")
-                AppTab.SETTINGS -> PlaceholderScreen("Settings", "App settings")
+                AppTab.ORDERS -> OrderHistory(analytics = false)
+                AppTab.RISK -> RiskControls()
+                AppTab.ANALYTICS -> OrderHistory(analytics = true)
+                AppTab.SETTINGS -> DisplaySettings()
             }
         }
     }
@@ -206,13 +206,5 @@ private fun AccountCard(account: AccountDto) {
             Text("${account.accountId} • ${account.type} • ${account.status}", style = MaterialTheme.typography.bodySmall)
             Text("${account.currency} ${"%,.2f".format(account.capital)}", style = MaterialTheme.typography.bodyMedium)
         }
-    }
-}
-
-@Composable
-private fun PlaceholderScreen(title: String, message: String) {
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineSmall)
-        Text(message, style = MaterialTheme.typography.bodyMedium)
     }
 }

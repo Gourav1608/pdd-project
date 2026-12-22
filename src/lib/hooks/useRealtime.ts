@@ -22,13 +22,12 @@ interface UseRealtimeReturn {
 
 export function useRealtime(options: UseRealtimeOptions = {}): UseRealtimeReturn {
   const {
-    onOrderUpdate,
-    onBalanceUpdate,
-    onKillSwitch,
-    onSystemAlert,
     reconnectInterval = 5000,
     maxReconnectAttempts = 10,
   } = options;
+
+  const handlers = useRef(options);
+  useEffect(() => { handlers.current = options; });
 
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectAttemptsRef = useRef(0);
@@ -42,41 +41,42 @@ export function useRealtime(options: UseRealtimeOptions = {}): UseRealtimeReturn
 
     const wsUrl = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:3001';
     const ws = new WebSocket(wsUrl);
+    let heartbeat: ReturnType<typeof setInterval>;
 
     ws.onopen = () => {
+      if (wsRef.current !== ws) return;
       console.log('[Realtime] Connected');
       setIsConnected(true);
       reconnectAttemptsRef.current = 0;
 
       // Send heartbeat
-      const heartbeat = setInterval(() => {
+      heartbeat = setInterval(() => {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'heartbeat', payload: {}, timestamp: new Date().toISOString() }));
         } else {
           clearInterval(heartbeat);
         }
       }, 30000);
-
-      ws.onclose = () => clearInterval(heartbeat);
     };
 
     ws.onmessage = (event) => {
+      if (wsRef.current !== ws) return;
       try {
         const message: WebSocketMessage = JSON.parse(event.data);
         setLastMessage(message);
 
         switch (message.type) {
           case 'order_update':
-            onOrderUpdate?.(message.payload as RealTimeOrderUpdate);
+            handlers.current.onOrderUpdate?.(message.payload as RealTimeOrderUpdate);
             break;
           case 'balance_update':
-            onBalanceUpdate?.(message.payload as AccountBalanceUpdate);
+            handlers.current.onBalanceUpdate?.(message.payload as AccountBalanceUpdate);
             break;
           case 'kill_switch':
-            onKillSwitch?.(message.payload);
+            handlers.current.onKillSwitch?.(message.payload);
             break;
           case 'system_alert':
-            onSystemAlert?.(message.payload);
+            handlers.current.onSystemAlert?.(message.payload);
             break;
           case 'heartbeat':
             // Heartbeat received
@@ -92,6 +92,9 @@ export function useRealtime(options: UseRealtimeOptions = {}): UseRealtimeReturn
     };
 
     ws.onclose = () => {
+      clearInterval(heartbeat);
+      if (wsRef.current !== ws) return;
+      wsRef.current = null;
       console.log('[Realtime] Disconnected');
       setIsConnected(false);
 
@@ -104,10 +107,6 @@ export function useRealtime(options: UseRealtimeOptions = {}): UseRealtimeReturn
 
     wsRef.current = ws;
   }, [
-    onOrderUpdate,
-    onBalanceUpdate,
-    onKillSwitch,
-    onSystemAlert,
     reconnectInterval,
     maxReconnectAttempts,
   ]);
@@ -142,9 +141,11 @@ export function useRealtime(options: UseRealtimeOptions = {}): UseRealtimeReturn
   }, []);
 
   useEffect(() => {
-    connect();
+    mountedRef.current = true;
+    // Defer opening until after React's development mount/cleanup cycle.
+    const initial = setTimeout(connect, 0);
     return () => {
-      mountedRef.current = false;
+      clearTimeout(initial);
       disconnect();
     };
   }, [connect, disconnect]);

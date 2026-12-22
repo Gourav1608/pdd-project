@@ -1,0 +1,14 @@
+name: Android and FastAPI
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  android-and-api:
+    name: Android emulator and FastAPI (500 cases each)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/mobile
+        with:
+          root: '.'

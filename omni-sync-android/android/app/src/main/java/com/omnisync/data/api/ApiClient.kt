@@ -24,9 +24,11 @@ object ApiClient {
         .setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
         .create()
 
-    val api: OmniSyncApi by lazy {
-        Retrofit.Builder()
-            .baseUrl(BuildConfig.API_BASE_URL)
+    val api: OmniSyncApi by lazy { create(BuildConfig.API_BASE_URL) }
+
+    internal fun create(baseUrl: String): OmniSyncApi {
+        return Retrofit.Builder()
+            .baseUrl(baseUrl)
             .client(client)
             .addConverterFactory(GsonConverterFactory.create(gson))
             .build()

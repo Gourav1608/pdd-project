@@ -33,7 +33,7 @@ android {
     }
 
     composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.11"
+        kotlinCompilerExtensionVersion = "1.5.10"
     }
 
     compileOptions {
@@ -44,6 +44,12 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+}
+
+// The Retrofit launcher does not use the unfinished Hilt/Room prototype.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    exclude("**/OmniSyncApplication.kt", "**/omnisync/di/**", "**/omnisync/data/local/**",
+        "**/omnisync/data/repository/**", "**/omnisync/ui/*/*Screen.kt", "**/omnisync/ui/*/*ViewModel.kt")
 }
 
 dependencies {

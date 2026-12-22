@@ -56,6 +56,7 @@ class MirroringService {
   private eventCallbacks: Map<string, Function[]> = new Map();
 
   constructor(config: Partial<MirroringConfig> = {}) {
+    this.on('order_update', (update: RealTimeOrderUpdate) => globalThis.publishOrderUpdate?.(update));
     this.config = {
       maxConcurrency: config.maxConcurrency || 10,
       retryAttempts: config.retryAttempts || 3,

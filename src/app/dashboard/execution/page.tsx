@@ -21,7 +21,7 @@ export default function ExecutionPage() {
   const { data: ordersData, isLoading, refetch } = useOrders({
     status: statusFilter || undefined,
     limit: 100,
-  });
+  }, !paused);
 
   const { updates, isConnected, clearUpdates } = useOrderUpdates();
 
@@ -132,10 +132,17 @@ export default function ExecutionPage() {
     },
   ];
 
-  // Combine real-time updates with historical orders
-  const displayData = paused && updates.length > 0
-    ? [...updates, ...(ordersData?.data || [])]
-    : ordersData?.data || [];
+  // Refresh authoritative rows so filters and IDs stay consistent after an event.
+  useEffect(() => {
+    if (!paused && updates.length) void refetch();
+  }, [paused, updates, refetch]);
+
+  const displayData: ExecutionRow[] = ordersData?.data || [];
+  const togglePause = () => {
+    if (paused) void refetch();
+    clearUpdates();
+    setPaused(!paused);
+  };
 
   return (
     <div className="space-y-6">
@@ -161,7 +168,7 @@ export default function ExecutionPage() {
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <Button variant="outline" size="sm" onClick={() => { setPaused(!paused); clearUpdates(); }} leftIcon={paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}>
+          <Button variant="outline" size="sm" onClick={togglePause} leftIcon={paused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}>
             {paused ? 'Resume' : 'Pause'}
           </Button>
           <Button variant="outline" size="sm" onClick={() => refetch()} leftIcon={<RefreshCw className="w-4 h-4" />}>
@@ -204,7 +211,7 @@ export default function ExecutionPage() {
               <input
                 type="checkbox"
                 checked={paused}
-                onChange={e => setPaused(e.target.checked)}
+                onChange={togglePause}
                 className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
               />
               Pause feed
@@ -220,7 +227,7 @@ export default function ExecutionPage() {
             <AlertTriangle className="w-5 h-5" />
             <span className="font-medium">{updates.length} new update{updates.length !== 1 ? 's' : ''} received while paused</span>
           </div>
-          <Button size="sm" onClick={() => { setPaused(false); clearUpdates(); }}>Resume Feed</Button>
+          <Button size="sm" onClick={togglePause}>Resume Feed</Button>
         </div>
       )}
 
