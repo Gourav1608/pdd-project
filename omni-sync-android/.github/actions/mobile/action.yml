@@ -7,14 +7,14 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v6
       with:
         python-version: '3.12'
-    - uses: actions/setup-java@v4
+    - uses: actions/setup-java@v5
       with:
         distribution: temurin
         java-version: '17'
-    - uses: actions/setup-node@v4
+    - uses: actions/setup-node@v6
       with:
         node-version: 22
     - name: Install test dependencies
@@ -27,7 +27,10 @@ runs:
       shell: bash
       working-directory: ${{ inputs.root }}/backend
       run: |
-        python -m pytest -q --junitxml=api-results.xml
+        python -m pytest -q --junitxml=api-results.xml || {
+          echo "::error::FastAPI tests failed. See api-results.xml in mobile-diagnostics."
+          exit 1
+        }
         python emulator_fixture.py > fixture.log 2>&1 &
         echo "FIXTURE_PID=$!" >> "$GITHUB_ENV"
         curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8011/health
@@ -36,7 +39,12 @@ runs:
       working-directory: ${{ inputs.root }}/android
       run: |
         sdkmanager "platforms;android-34" "build-tools;34.0.0"
-        bash gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest
+        bash gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee gradle.log || {
+          message=$(tail -30 gradle.log)
+          message=${message//%/%25}
+          echo "::error::${message//$'\n'/%0A}"
+          exit 1
+        }
     - name: Enable hardware acceleration for the runner user
       shell: bash
       run: sudo chown "$(id -u)" /dev/kvm
@@ -55,23 +63,31 @@ runs:
       working-directory: ${{ inputs.root }}
       run: |
         if [[ -n "${FIXTURE_PID:-}" ]]; then kill "$FIXTURE_PID" || true; fi
+        if [[ ! -s android/instrumentation.log ]]; then
+          echo "::error::Android runner did not produce results."
+        elif ! grep -Fq 'OK (500 tests)' android/instrumentation.log; then
+          message=$(tail -20 android/instrumentation.log)
+          message=${message//%/%25}
+          echo "::error::${message//$'\n'/%0A}"
+        fi
         python ci/results.py
         NODE_PATH="$RUNNER_TEMP/reporter/node_modules" node ci/excel.cjs
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v6
       if: always()
       with:
         name: mobile-excel-reports
         path: ${{ inputs.root }}/test-results/*.xlsx
         if-no-files-found: error
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v6
       if: always()
       with:
         name: mobile-diagnostics
         path: |
+          ${{ inputs.root }}/android/gradle.log
           ${{ inputs.root }}/android/instrumentation.log
           ${{ inputs.root }}/backend/api-results.xml
           ${{ inputs.root }}/backend/fixture.log
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v6
       if: success()
       with:
         name: OMNI-SYNC-debug-APK
