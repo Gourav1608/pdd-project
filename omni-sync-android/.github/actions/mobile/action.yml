@@ -34,11 +34,14 @@ runs:
         python emulator_fixture.py > fixture.log 2>&1 &
         echo "FIXTURE_PID=$!" >> "$GITHUB_ENV"
         curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8011/health
+    - uses: android-actions/setup-android@v3
+      with:
+        packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
     - name: Build Android debug and test APKs
       shell: bash
       working-directory: ${{ inputs.root }}/android
       run: |
-        sdkmanager "platforms;android-34" "build-tools;34.0.0"
+        trap 'echo "::error::Build step failed on line $LINENO with exit code $?"' ERR
         bash gradlew --no-daemon --max-workers=2 :app:assembleDebug :app:assembleDebugAndroidTest 2>&1 | tee gradle.log || {
           message=$(tail -30 gradle.log)
           message=${message//%/%25}
@@ -47,13 +50,19 @@ runs:
         }
     - name: Enable hardware acceleration for the runner user
       shell: bash
-      run: sudo chown "$(id -u)" /dev/kvm
+      run: |
+        if [[ -e /dev/kvm ]]; then
+          sudo chown "$(id -u)" /dev/kvm
+        else
+          echo "::error::Runner does not have a KVM device."
+          exit 1
+        fi
     - name: Run 500 native Android tests
       uses: reactivecircus/android-emulator-runner@v2
       with:
         api-level: 34
         arch: x86_64
-        target: default
+        target: google_apis
         disable-linux-hw-accel: false
         emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
         script: bash ${{ inputs.root }}/ci/instrument.sh
