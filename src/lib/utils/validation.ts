@@ -49,13 +49,24 @@ export const createAccountSchema = z.object({
   mirrorConfig: mirrorConfigSchema.optional(),
 });
 
+// Zod applies defaults inside partial objects. Omitted fields must stay untouched on updates.
 export const updateAccountSchema = z.object({
   name: accountNameSchema.optional(),
   status: z.enum(['active', 'disabled', 'pending', 'error']).optional(),
   capital: capitalSchema.optional(),
   leverage: leverageSchema.optional(),
-  riskSettings: riskSettingsSchema.partial().optional(),
-  mirrorConfig: mirrorConfigSchema.partial().optional(),
+  riskSettings: riskSettingsSchema.extend({
+    maxSlippagePips: riskSettingsSchema.shape.maxSlippagePips.removeDefault(),
+    minLotSize: riskSettingsSchema.shape.minLotSize.removeDefault(),
+    lotStep: riskSettingsSchema.shape.lotStep.removeDefault(),
+    marginBufferPercent: riskSettingsSchema.shape.marginBufferPercent.removeDefault(),
+  }).partial().optional(),
+  mirrorConfig: mirrorConfigSchema.extend({
+    isEnabled: mirrorConfigSchema.shape.isEnabled.removeDefault(),
+    capitalRatio: mirrorConfigSchema.shape.capitalRatio.removeDefault(),
+    useFixedLot: mirrorConfigSchema.shape.useFixedLot.removeDefault(),
+    maxPositions: mirrorConfigSchema.shape.maxPositions.removeDefault(),
+  }).partial().optional(),
   apiCredentials: apiCredentialsSchema.partial().optional(),
 });
 

@@ -7,6 +7,10 @@ on:
     branches: [main, develop]
   workflow_dispatch:
 
+# Route modules read this setting at build time. Browser tests mock database APIs.
+env:
+  MONGODB_URI: mongodb://127.0.0.1:27017/omni_sync_ci
+
 permissions:
   contents: read
   actions: read
@@ -53,7 +57,14 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Build production app
-        run: npm run build
+        shell: bash
+        run: |
+          npm run build 2>&1 | tee build.log || {
+            message=$(tail -30 build.log)
+            message=${message//%/%25}
+            echo "::error::${message//$'\n'/%0A}"
+            exit 1
+          }
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run browser tests
@@ -88,7 +99,14 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Build production app
-        run: npm run build
+        shell: bash
+        run: |
+          npm run build 2>&1 | tee build.log || {
+            message=$(tail -30 build.log)
+            message=${message//%/%25}
+            echo "::error::${message//$'\n'/%0A}"
+            exit 1
+          }
       - name: Start app and execute real HTTP checks
         shell: bash
         run: |

@@ -7,6 +7,7 @@ import {
   killSwitchTriggerSchema,
   orderSchema,
   paginationSchema,
+  updateAccountSchema,
 } from '@/lib/utils/validation';
 import type { IAccount } from '@/lib/types';
 
@@ -52,6 +53,9 @@ describe('Risk/API unit tests — 500 deterministic scenarios', () => {
   for (let index = 1; index <= 500; index += 1) {
     test(`RISK-${String(index).padStart(4, '0')} applies symbol and slippage rules`, () => {
       const blockedCase = index % 2 === 0;
+      const limit = 1 + Math.floor((index - 1) / 50);
+      const shift = (Math.floor((index - 1) / 2) % 25 - 12) * 0.5;
+      const pips = shift === 0 ? 0 : shift + Math.sign(shift) * 0.125;
       const symbol = blockedCase ? 'BTCUSD' : 'EURUSD';
       const account = {
         _id: `test-${index}`,
@@ -70,7 +74,7 @@ describe('Risk/API unit tests — 500 deterministic scenarios', () => {
         leverage: 100,
         currency: 'USD',
         riskSettings: {
-          maxSlippagePips: 3,
+          maxSlippagePips: limit,
           minLotSize: 0.01,
           lotStep: 0.01,
           marginBufferPercent: 10,
@@ -92,14 +96,13 @@ describe('Risk/API unit tests — 500 deterministic scenarios', () => {
         },
       } as IAccount;
       const order = { symbol, side: 'buy' as const, quantity: 0.1, price: 1.1 };
-      const result = validateOrderRisk(order, account, 1.1);
-
-      expect(result.valid).toBe(!blockedCase);
-      if (blockedCase) {
-        expect(result.errors).toContain('Symbol BTCUSD is blocked');
-      } else {
-        expect(result.errors).toHaveLength(0);
-      }
+      const currentPrice = order.price + pips * (blockedCase ? 0.01 : 0.0001);
+      const result = validateOrderRisk(order, account, currentPrice);
+      const breached = Math.abs(pips) > limit;
+      expect(result.valid).toBe(!blockedCase && !breached);
+      expect(result.errors.includes('Symbol BTCUSD is blocked')).toBe(blockedCase);
+      expect(result.errors.some(error => error.startsWith('Slippage'))).toBe(breached);
+      expect(result.warnings.length).toBe(!breached && Math.abs(pips) > limit * 0.8 ? 1 : 0);
     });
   }
 });
@@ -133,6 +136,8 @@ describe('Input validation tests — 500 deterministic scenarios', () => {
           break;
         }
         default: {
+          const patch = { riskSettings: { dailyLossLimit: index }, mirrorConfig: { maxPositions: index } };
+          expect(updateAccountSchema.parse(patch)).toEqual(patch);
           const parsed = paginationSchema.safeParse({ page: index, limit: 101 + index });
           expect(parsed.success).toBe(false);
         }
