@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "next lint",
     "db:seed": "tsx scripts/seed.ts",
@@ -28,17 +28,17 @@
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
     "lucide-react": "^0.451.0",
-    "mongoose": "^8.7.0",
-    "next": "14.2.15",
+    "mongoose": "^9.13.6",
+    "next": "^16.5.3",
     "next-themes": "^0.4.6",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-hook-form": "^7.92.0",
     "recharts": "^2.13.0",
     "socket.io": "^4.8.0",
-    "socket.io-client": "^4.8.0",
+    "socket.io-client": "^4.8.4",
     "tailwind-merge": "^2.5.4",
-    "zod": "^3.25.76",
+    "zod": "^4.6.7",
     "zustand": "^5.0.0"
   },
   "devDependencies": {
@@ -64,5 +64,10 @@
     "ts-jest": "^29.4.15",
     "tsx": "^4.19.1",
     "typescript": "^5.6.3"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "^8.5.23"
+    }
   }
 }

@@ -61,6 +61,33 @@ test.describe('OMNI-SYNC browser smoke tests', () => {
     await expect(page.getByRole('heading', { name: 'Accounts', exact: true })).toBeVisible();
   });
 
+  // 49 search terms across every account type and status, plus ten smoke tests.
+  for (const type of ['master', 'child']) {
+    for (const status of ['', 'active', 'disabled', 'pending', 'error']) {
+      for (const prefix of ['Desk ', 'A+B', 'R&D', 'FX/', '₹', '東京', '50%']) {
+        for (const suffix of ['01', '#2', '?3', '=4', 'é', ' A', '_7']) {
+          const search = prefix + suffix;
+          test(`Account search ${JSON.stringify(search)} / ${type} / ${status || 'all'}`, async ({ page }) => {
+            await page.goto('/dashboard/accounts');
+            const filters = page.locator('select');
+            await filters.nth(0).selectOption(type);
+            if (status) await filters.nth(1).selectOption(status);
+            const request = page.waitForRequest(req => {
+              const url = new URL(req.url());
+              return url.pathname === '/api/accounts' && url.searchParams.get('search') === search;
+            });
+            await page.getByPlaceholder('Search accounts...').fill(search);
+            const params = new URL((await request).url()).searchParams;
+            expect(params.get('type')).toBe(type);
+            expect(params.get('status')).toBe(status || null);
+            expect(params.get('page')).toBe('1');
+            await expect(page.getByText(/No accounts found/)).toBeVisible();
+          });
+        }
+      }
+    }
+  }
+
   test('mobile sidebar can be opened', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto('/dashboard');

@@ -143,9 +143,8 @@ const AccountSchema = new Schema<IAccountDocument>({
 AccountSchema.index({ type: 1, status: 1 });
 AccountSchema.index({ broker: 1, brokerAccountId: 1 }, { unique: true });
 
-AccountSchema.pre('save', function (next) {
+AccountSchema.pre('save', function () {
   this.metadata.updatedAt = new Date();
-  next();
 });
 
 // Convert _id to string in JSON output

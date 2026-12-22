@@ -15,7 +15,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<ApiRespon
     if (!validation.success) {
       return NextResponse.json({
         success: false,
-        error: { code: 'VALIDATION_ERROR', message: validation.error.errors.map(e => e.message).join(', ') },
+        error: { code: 'VALIDATION_ERROR', message: validation.error.issues.map(e => e.message).join(', ') },
       }, { status: 400 });
     }
 

@@ -113,9 +113,8 @@ OrderSchema.index({ symbol: 1, createdAt: -1 });
 OrderSchema.index({ status: 1, mirrorMode: 1 });
 OrderSchema.index({ masterOrderId: 1, childAccountId: 1 }, { unique: true, sparse: true });
 
-OrderSchema.pre('save', function (next) {
+OrderSchema.pre('save', function () {
   this.metadata.updatedAt = new Date();
-  next();
 });
 
 OrderSchema.statics.findByMasterOrder = function (masterOrderId: string) {

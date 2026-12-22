@@ -14,6 +14,9 @@ async function main() {
       : buffer.toString('utf8').replace(/^\uFEFF/, '');
     audit = JSON.parse(text);
   }
+  if (audit.error || !audit.metadata?.vulnerabilities || !audit.vulnerabilities) {
+    throw new Error('Missing or invalid npm audit results');
+  }
   const vulnerabilities = audit.vulnerabilities || {};
   const entries = Object.entries(vulnerabilities);
   const counts = audit.metadata?.vulnerabilities || {};

@@ -2,7 +2,7 @@ name: OMNI-SYNC Real Test Pipeline
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, 'codex/web-excel-500']
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
@@ -17,46 +17,47 @@ concurrency:
 
 jobs:
   unit-api-validation:
-    name: Unit, Risk & Validation (1,500 real cases)
+    name: Unit, Risk & Validation (2,000 cases including kill switch)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - name: TypeScript check
         run: npm run type-check
       - name: Run deterministic functional tests
-        run: npm test -- --runInBand --verbose=false
+        if: always()
+        run: npm run test:all
       - name: Upload actual Jest Excel report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: functional-excel-report
           path: test-reports/jest-results.xlsx
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
 
   browser-e2e:
-    name: Web & Mobile Browser E2E
+    name: Desktop and mobile Chrome (500 cases each)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - name: Build production app
         run: npm run build
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
-      - name: Run real browser smoke flows
-        run: npx playwright test --config=playwright.config.ts --project=chromium --project="Mobile Chrome"
+      - name: Run browser tests
+        run: npx playwright test --config=playwright.config.ts --project=chromium --project="Mobile Chrome" --workers=2
         env:
           CI: 'true'
       - name: Convert actual Playwright results to Excel
@@ -72,7 +73,7 @@ jobs:
             playwright-report/
             test-results/playwright-results.json
             test-results/playwright-junit.xml
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
 
   deployment-and-performance:
@@ -83,7 +84,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - name: Build production app
@@ -99,8 +100,10 @@ jobs:
             sleep 1
           done
           curl --silent --fail http://127.0.0.1:3000/dashboard >/dev/null
-          BASE_URL=http://127.0.0.1:3000 HTTP_SUITE=deployment TEST_CASE_COUNT=500 REPORT_DIR=./test-reports/deployment npx tsx scripts/run-http-suite.ts
-          BASE_URL=http://127.0.0.1:3000 HTTP_SUITE=performance TEST_CASE_COUNT=500 P95_LIMIT_MS=2000 REPORT_DIR=./test-reports/performance npx tsx scripts/run-http-suite.ts
+          result=0
+          BASE_URL=http://127.0.0.1:3000 HTTP_SUITE=deployment TEST_CASE_COUNT=500 REPORT_DIR=./test-reports/deployment npx tsx scripts/run-http-suite.ts || result=1
+          BASE_URL=http://127.0.0.1:3000 HTTP_SUITE=performance TEST_CASE_COUNT=500 P95_LIMIT_MS=2000 REPORT_DIR=./test-reports/performance npx tsx scripts/run-http-suite.ts || result=1
+          exit "$result"
       - name: Upload deployment and performance Excel reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -110,7 +113,7 @@ jobs:
             test-reports/deployment/*.xlsx
             test-reports/performance/*.xlsx
             server.log
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
 
   dependency-vulnerability-scan:
@@ -121,7 +124,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - name: Audit production dependencies
@@ -135,7 +138,7 @@ jobs:
         with:
           name: security-excel-report
           path: test-reports/security-audit.xlsx
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
 
   master-excel-report:
@@ -151,28 +154,24 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - name: Download available test reports
         uses: actions/download-artifact@v4
         with:
-          path: test-reports
+          path: ci-reports
           pattern: '*-excel-report*'
           merge-multiple: true
-      - name: Download deployment and performance reports
-        uses: actions/download-artifact@v4
-        with:
-          path: test-reports
-          name: deployment-performance-excel-reports
-          merge-multiple: true
       - name: Compile master workbook
-        run: npm run test:consolidate
+        env:
+          UPSTREAM_SUCCESS: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && !contains(needs.*.result, 'skipped') }}
+        run: TEST_REPORTS_DIR=ci-reports npm run test:consolidate
       - name: Upload master Excel report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: OMNI-SYNC-Master-Excel-Report
           path: consolidated-report/*.xlsx
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 90

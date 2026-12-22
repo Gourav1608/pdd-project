@@ -36,7 +36,7 @@ class JestExcelReporter {
       { metric: 'Failed', value: failed },
       { metric: 'Skipped', value: skipped },
       { metric: 'Pass rate', value: cases.length ? `${((passed / cases.length) * 100).toFixed(2)}%` : 'N/A' },
-      { metric: 'Overall result', value: results.success ? 'PASS' : 'FAIL' },
+      { metric: 'Overall result', value: passed === 2000 && cases.length === 2000 && !results.numRuntimeErrorTestSuites ? 'PASS' : 'FAIL' },
     ]);
 
     const details = workbook.addWorksheet('Test Cases');

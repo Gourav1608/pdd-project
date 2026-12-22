@@ -1,136 +1,104 @@
-#!/usr/bin/env npx tsx
-
 import * as fs from 'fs';
 import * as path from 'path';
 import ExcelJS from 'exceljs';
 
+const suites = ['Sizing', 'Risk', 'Validation', 'Kill switch', 'Desktop Chrome', 'Mobile Chrome', 'Deployment', 'Performance'];
+const prefixes = ['SIZ-', 'RISK-', 'VAL-', 'KILL-', '', '', 'DEPLOYMENT-', 'PERFORMANCE-'];
+
+function format(sheet: ExcelJS.Worksheet) {
+  const header = sheet.getRow(1);
+  header.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF18476B' } };
+  header.height = 23;
+  sheet.views = [{ state: 'frozen', ySplit: 1 }];
+  sheet.autoFilter = { from: 'A1', to: { row: sheet.rowCount, column: sheet.columnCount } };
+}
+
 async function main() {
-  const reportsDir = process.env.TEST_REPORTS_DIR || './test-reports';
-  const outputDir = process.env.CONSOLIDATED_REPORT_DIR || './consolidated-report';
-  
-  if (!fs.existsSync(outputDir)) {
-    fs.mkdirSync(outputDir, { recursive: true });
-  }
-
-  const workbook = new ExcelJS.Workbook();
-  const summarySheet = workbook.addWorksheet('Master Summary');
-  
-  summarySheet.columns = [
-    { header: 'Test Suite', key: 'suite', width: 30 },
-    { header: 'Report File', key: 'file', width: 40 },
-    { header: 'Total Tests', key: 'total', width: 15 },
-    { header: 'Passed', key: 'passed', width: 12 },
-    { header: 'Failed', key: 'failed', width: 12 },
-    { header: 'Skipped', key: 'skipped', width: 12 },
-    { header: 'Pass Rate', key: 'passRate', width: 12 },
-    { header: 'Status', key: 'status', width: 15 },
-  ];
-
-  const styleHeader = (sheet: ExcelJS.Worksheet) => {
-    const row = sheet.getRow(1);
-    row.font = { bold: true, color: { argb: 'FFFFFF' } };
-    row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: '4472C4' } };
-    row.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
-    row.height = 25;
-    sheet.views = [{ state: 'frozen', ySplit: 1 }];
-  };
-
-  styleHeader(summarySheet);
-
-  const allFiles = findExcelFiles(reportsDir);
-  
-  let grandTotal = 0;
-  let grandPassed = 0;
-  let grandFailed = 0;
-  let grandSkipped = 0;
-
-  for (const file of allFiles) {
+  const input = process.env.TEST_REPORTS_DIR || './test-reports/current';
+  const output = process.env.CONSOLIDATED_REPORT_DIR || './consolidated-report';
+  const book = new ExcelJS.Workbook();
+  const summary = book.addWorksheet('Master Summary');
+  summary.addRow(['Suite', 'Cases', 'Passed', 'Failed', 'Skipped', 'Pass rate', 'Result']);
+  [26, 14, 14, 14, 14, 16, 22].forEach((width, i) => summary.getColumn(i + 1).width = width);
+  const tabs = suites.map(name => book.addWorksheet(name));
+  let audit = 'MISSING';
+  let valid = process.env.UPSTREAM_SUCCESS !== 'false';
+  for (const file of findExcelFiles(input)) {
+    const source = new ExcelJS.Workbook();
     try {
-      const wb = new ExcelJS.Workbook();
-      await wb.xlsx.readFile(file);
-      
-      const summarySheetSrc = wb.getWorksheet('Summary');
-      if (summarySheetSrc) {
-        let total = 0, passed = 0, failed = 0, skipped = 0;
-        
-        summarySheetSrc.eachRow((row) => {
-          const metric = String(row.getCell(1).value ?? '').trim();
-          const value = row.getCell(2).value;
-          if (metric === 'Total Test Cases') total = Number(value) || 0;
-          else if (metric === 'Passed') passed = Number(value) || 0;
-          else if (metric === 'Failed') failed = Number(value) || 0;
-          else if (metric === 'Skipped') skipped = Number(value) || 0;
+      await source.xlsx.readFile(file);
+      if (path.basename(file) === 'security-audit.xlsx') {
+        if (audit !== 'MISSING') throw new Error('Duplicate dependency audit');
+        const scan = book.addWorksheet('Dependency audit');
+        source.getWorksheet('Summary')!.eachRow(row => {
+          scan.addRow(row.values);
+          if (row.getCell(1).text === 'Overall result') audit = row.getCell(2).text;
         });
-        
-        const passRate = total > 0 ? ((passed / total) * 100).toFixed(2) : '0';
-        const status = failed === 0 ? '✅ PASS' : '❌ FAIL';
-        
-        const row = summarySheet.addRow({
-          suite: path.basename(file, '.xlsx'),
-          file: path.relative(reportsDir, file),
-          total,
-          passed,
-          failed,
-          skipped,
-          passRate: `${passRate}%`,
-          status,
-        });
-        
-        if (failed > 0) {
-          row.getCell(8).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC7CE' } };
-          row.getCell(8).font = { color: { argb: '9C0006' }, bold: true };
-        } else {
-          row.getCell(8).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'C6EFCE' } };
-          row.getCell(8).font = { color: { argb: '006100' } };
-        }
-        
-        grandTotal += total;
-        grandPassed += passed;
-        grandFailed += failed;
-        grandSkipped += skipped;
+        scan.getColumn(1).width = 42;
+        scan.getColumn(2).width = 34;
+        format(scan);
+        const findings = book.addWorksheet('Findings');
+        source.getWorksheet('Dependency Findings')!.eachRow(row => { findings.addRow(row.values); });
+        findings.columns.forEach(col => col.width = 44);
+        format(findings);
+        continue;
       }
-    } catch (e) {
-      console.error(`Error reading ${file}:`, e);
+      const details = source.getWorksheet('Test Cases') || source.getWorksheet('Browser Test Cases') ||
+        source.getWorksheet('All Test Cases');
+      if (!details) throw new Error('Missing case details');
+      details.eachRow((row, n) => {
+        if (n === 1) return;
+        const project = row.getCell(7).text;
+        const index = details.name === 'Browser Test Cases'
+          ? (project === 'chromium' ? 4 : project === 'Mobile Chrome' ? 5 : -1)
+          : prefixes.findIndex(prefix => prefix && row.getCell(details.name === 'Test Cases' ? 3 : 1).text.startsWith(prefix));
+        const tab = tabs[index];
+        if (!tab) throw new Error('Unknown suite in row ' + n);
+        if (!tab.rowCount) {
+          tab.addRow(details.getRow(1).values);
+          details.columns.forEach((col, i) => tab.getColumn(i + 1).width = Math.max(16, col.width || 20));
+        }
+        tab.addRow(row.values);
+      });
+    } catch (error) {
+      valid = false;
+      console.error(file, error);
     }
   }
 
-  const grandPassRate = grandTotal > 0 ? ((grandPassed / grandTotal) * 100).toFixed(2) : '0';
-  const grandStatus = grandFailed === 0 ? '✅ ALL PASS' : '❌ SOME FAILED';
-  
-  summarySheet.addRow({});
-  
-  const grandRow = summarySheet.addRow({
-    suite: 'GRAND TOTAL',
-    total: grandTotal,
-    passed: grandPassed,
-    failed: grandFailed,
-    skipped: grandSkipped,
-    passRate: `${grandPassRate}%`,
-    status: grandStatus,
-  });
-  
-  grandRow.font = { bold: true, size: 14, color: { argb: '000000' } };
-  grandRow.getCell(8).fill = { 
-    type: 'pattern', 
-    pattern: 'solid', 
-    fgColor: { argb: grandFailed === 0 ? 'C6EFCE' : 'FFC7CE' } 
-  };
-  grandRow.getCell(8).font = { 
-    bold: true, 
-    color: { argb: grandFailed === 0 ? '006100' : '9C0006' },
-    size: 14 
-  };
-
-  const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const outputPath = path.join(outputDir, `master-test-report-${timestamp}.xlsx`);
-  await workbook.xlsx.writeFile(outputPath);
-  
-  console.log(`Master report generated: ${outputPath}`);
-  console.log(`Grand Total: ${grandTotal}, Passed: ${grandPassed}, Failed: ${grandFailed}, Skipped: ${grandSkipped}, Pass Rate: ${grandPassRate}%`);
-  
-  if (grandFailed > 0) {
-    process.exit(1);
+  const totals = [0, 0, 0, 0];
+  for (const tab of tabs) {
+    const ids = new Set<string>();
+    const counts = [0, 0, 0, 0];
+    if (tab.rowCount) {
+      const status = (tab.getRow(1).values as ExcelJS.CellValue[]).indexOf('Status');
+      tab.eachRow((row, n) => {
+        if (n === 1) return;
+        ids.add(row.getCell(1).text);
+        counts[0]++;
+        const value = row.getCell(status).text;
+        counts[value === 'Pass' ? 1 : value === 'Skip' ? 3 : 2]++;
+      });
+      format(tab);
+    }
+    const ok = counts[0] === 500 && counts[1] === 500 && ids.size === 500 && !ids.has('');
+    valid &&= ok;
+    counts.forEach((count, i) => totals[i] += count);
+    summary.addRow([tab.name, ...counts, counts[0] ? counts[1] / counts[0] : 'N/A',
+      ok ? 'PASS' : counts[0] ? 'FAIL' : 'MISSING']);
   }
+  format(summary);
+  valid &&= audit === 'PASS';
+  summary.addRow(['All web tests', ...totals, totals[0] ? totals[1] / totals[0] : 'N/A']).font = { bold: true };
+  summary.getColumn(6).numFmt = '0.00%';
+  summary.addRow(['Dependency audit', null, null, null, null, null, audit]);
+  summary.addRow(['Overall result', null, null, null, null, null, valid ? 'PASS' : 'FAIL']).font = { bold: true };
+  fs.mkdirSync(output, { recursive: true });
+  const target = path.join(output, 'OMNI-SYNC.xlsx');
+  await book.xlsx.writeFile(target);
+  console.log(target, { totals, audit, valid });
+  if (!valid) process.exitCode = 1;
 }
 
 function findExcelFiles(dir: string): string[] {
@@ -157,4 +125,4 @@ function findExcelFiles(dir: string): string[] {
   return files;
 }
 
-main().catch(console.error);
+main().catch(error => { console.error(error); process.exitCode = 1; });

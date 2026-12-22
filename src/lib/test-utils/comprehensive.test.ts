@@ -133,7 +133,7 @@ describe('Input validation tests — 500 deterministic scenarios', () => {
           break;
         }
         default: {
-          const parsed = paginationSchema.safeParse({ page: 1, limit: 101 });
+          const parsed = paginationSchema.safeParse({ page: index, limit: 101 + index });
           expect(parsed.success).toBe(false);
         }
       }
@@ -142,21 +142,23 @@ describe('Input validation tests — 500 deterministic scenarios', () => {
 });
 
 describe('Kill-switch schema tests', () => {
-  test('accepts a valid trigger request', () => {
-    expect(killSwitchTriggerSchema.safeParse({
-      triggeredBy: 'qa-runner',
-      reason: 'manual',
-      description: 'Controlled test event',
-      masterAccountId: 'MASTER_001',
-    }).success).toBe(true);
-  });
-
-  test('rejects an invalid trigger reason', () => {
-    expect(killSwitchTriggerSchema.safeParse({
-      triggeredBy: 'qa-runner',
-      reason: 'unknown',
-      description: 'Controlled test event',
-      masterAccountId: 'MASTER_001',
-    }).success).toBe(false);
-  });
+  const reasons = ['manual', 'slippage_breach', 'margin_breach', 'system_error', 'max_drawdown'];
+  for (const reason of reasons) {
+    for (const userLength of [0, 1, 2, 8, 12, 32, 64, 99, 100, 101]) {
+      for (const length of [0, 1, 2, 20, 499, 500, 501, 502, 600, 1000]) {
+        test(`KILL-${reason} user=${userLength} description=${length}`, () => {
+          const input = {
+            triggeredBy: 'u'.repeat(userLength),
+            reason,
+            description: 'x'.repeat(length),
+            masterAccountId: 'MASTER_001',
+          };
+          expect(killSwitchTriggerSchema.safeParse(input).success).toBe(
+            userLength > 0 && userLength <= 100 && length > 0 && length <= 500
+          );
+          expect(killSwitchTriggerSchema.safeParse({ ...input, reason: 'unknown' }).success).toBe(false);
+        });
+      }
+    }
+  }
 });

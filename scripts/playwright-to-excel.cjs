@@ -34,6 +34,9 @@ async function main() {
   const passed = rows.filter(row => row.status === 'Pass').length;
   const failed = rows.filter(row => row.status === 'Fail').length;
   const skipped = rows.filter(row => row.status === 'Skip').length;
+  const complete = rows.length === 1000 && ['chromium', 'Mobile Chrome'].every(browser =>
+    new Set(rows.filter(row => row.browser === browser).map(row => row.id)).size === 500
+  ) && !results.errors?.length && !skipped && !failed;
   const workbook = new ExcelJS.Workbook();
   const summary = workbook.addWorksheet('Summary');
   summary.columns = [{ header: 'Metric', key: 'metric', width: 30 }, { header: 'Value', key: 'value', width: 24 }];
@@ -44,7 +47,7 @@ async function main() {
     { metric: 'Failed', value: failed },
     { metric: 'Skipped', value: skipped },
     { metric: 'Pass rate', value: rows.length ? `${((passed / rows.length) * 100).toFixed(2)}%` : 'N/A' },
-    { metric: 'Overall result', value: failed === 0 && rows.length > 0 ? 'PASS' : 'FAIL' },
+    { metric: 'Overall result', value: complete ? 'PASS' : 'FAIL' },
   ]);
   const details = workbook.addWorksheet('Browser Test Cases');
   details.columns = [
@@ -67,7 +70,7 @@ async function main() {
   fs.mkdirSync(path.dirname(output), { recursive: true });
   await workbook.xlsx.writeFile(output);
   console.log(`Playwright Excel report written to ${output} (${passed} passed, ${failed} failed, ${skipped} skipped)`);
-  if (failed || rows.length === 0) process.exitCode = 1;
+  if (!complete) process.exitCode = 1;
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

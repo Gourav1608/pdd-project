@@ -119,5 +119,5 @@ export function validateInput<T>(schema: z.ZodSchema<T>, data: unknown): { succe
 }
 
 export function formatZodError(error: z.ZodError): string {
-  return error.errors.map(e => `${e.path.join('.')}: ${e.message}`).join('; ');
+  return error.issues.map(e => `${e.path.join('.')}: ${e.message}`).join('; ');
 }

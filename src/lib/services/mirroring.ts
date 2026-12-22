@@ -532,7 +532,7 @@ class MirroringService {
 
     // Get affected accounts
     const affectedAccounts = [...new Set(
-      pendingOrders.map(o => o.childAccountId).filter(Boolean)
+      pendingOrders.map(o => o.childAccountId).filter((id): id is string => Boolean(id))
     )];
 
     // Log kill switch event
